@@ -1,0 +1,218 @@
+import SwiftUI
+
+struct ContentView: View {
+  @Bindable var model: PhoneModel
+  @State private var showPaste = false
+  @State private var showScan = false
+  @State private var showManual = false
+
+  var body: some View {
+    ZStack {
+      OCPhone.canvas.ignoresSafeArea()
+      ScrollView {
+        VStack(alignment: .leading, spacing: 18) {
+          hero
+          if model.isConfigured {
+            serverCard
+            watchCard
+            actions
+          } else {
+            getStarted
+          }
+          footer
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+        .padding(.bottom, 28)
+      }
+    }
+    .sheet(isPresented: $showPaste) {
+      PastePairingView(model: model)
+    }
+    .sheet(isPresented: $showScan) {
+      ScanPairingView(model: model)
+    }
+    .sheet(isPresented: $showManual) {
+      ManualPairingView(model: model)
+    }
+  }
+
+  private var hero: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 10) {
+        ZStack {
+          RoundedRectangle(cornerRadius: 12, style: .continuous).fill(OCPhone.accent.opacity(0.15))
+          Text(">_").font(OCPhone.mono(17, weight: .heavy)).foregroundStyle(OCPhone.accent)
+        }
+        .frame(width: 44, height: 44)
+        Text("OpenCode").font(OCPhone.mono(19)).foregroundStyle(OCPhone.text)
+        Spacer()
+      }
+      Text("Your sessions, on your wrist.")
+        .font(.system(size: 28, weight: .semibold))
+        .foregroundStyle(OCPhone.text)
+      Text("Pair once here, then approve tools, answer questions and reply from the Watch.")
+        .font(.system(size: 15))
+        .foregroundStyle(OCPhone.weak)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private var getStarted: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      VStack(alignment: .leading, spacing: 12) {
+        stepRow("1", Text("Run \(Text("opencode pair").font(OCPhone.mono(13, weight: .medium)).foregroundStyle(OCPhone.accent)) in a terminal on the Mac."))
+        stepRow("2", Text("Scan the QR code, or paste the pairing link."))
+        stepRow("3", Text("Open the Watch app. It fills itself in."))
+      }
+      .phoneCard()
+
+      Button {
+        showScan = true
+      } label: {
+        Label("Scan QR code", systemImage: "qrcode.viewfinder")
+          .font(.system(size: 16, weight: .semibold))
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 4)
+      }
+      .buttonStyle(.borderedProminent)
+      .tint(OCPhone.accent)
+      .foregroundStyle(.black)
+
+      Button {
+        showPaste = true
+      } label: {
+        Label("Paste pairing link", systemImage: "doc.on.clipboard")
+          .font(.system(size: 16, weight: .medium))
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 4)
+      }
+      .buttonStyle(.bordered)
+      .tint(OCPhone.accent)
+
+      Button("Set up manually") { showManual = true }
+        .font(.system(size: 14, weight: .medium))
+        .foregroundStyle(OCPhone.weak)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 2)
+    }
+  }
+
+  private var serverCard: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack {
+        Text("SERVER").font(OCPhone.mono(11)).tracking(1.4).foregroundStyle(OCPhone.dim)
+        Spacer()
+        statusPill
+      }
+      if let config = model.config {
+        Text(config.displayName).font(.system(size: 19, weight: .semibold)).foregroundStyle(OCPhone.text)
+        HStack(spacing: 6) {
+          Text(config.displayAddress).font(OCPhone.mono(12, weight: .regular)).foregroundStyle(OCPhone.weak)
+          if let version = model.info?.version {
+            Text("·").foregroundStyle(OCPhone.dim)
+            Text("v\(version)").font(OCPhone.mono(12, weight: .regular)).foregroundStyle(OCPhone.dim)
+          }
+        }
+      }
+      if case let .failed(message) = model.status {
+        Text(message).font(.system(size: 13)).foregroundStyle(OCPhone.danger)
+      }
+    }
+    .phoneCard()
+  }
+
+  private var watchCard: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text("APPLE WATCH").font(OCPhone.mono(11)).tracking(1.4).foregroundStyle(OCPhone.dim)
+        Spacer()
+        Image(systemName: model.watch.reachable ? "checkmark.circle.fill" : "applewatch")
+          .foregroundStyle(model.watch.reachable ? OCPhone.ok : OCPhone.weak)
+      }
+      Text(model.watch.summary).font(.system(size: 15, weight: .medium)).foregroundStyle(OCPhone.text)
+      if let sent = model.sentToWatchAt {
+        Text("Sent \(sent.formatted(date: .omitted, time: .shortened))")
+          .font(OCPhone.mono(11, weight: .regular))
+          .foregroundStyle(OCPhone.dim)
+      }
+      if !model.watch.reachable && model.watch.installed {
+        Button("Send again") { model.resendToWatch() }
+          .font(.system(size: 13, weight: .medium))
+          .buttonStyle(.bordered)
+          .tint(OCPhone.accent)
+      }
+    }
+    .phoneCard()
+  }
+
+  private var actions: some View {
+    VStack(spacing: 10) {
+      Button {
+        showScan = true
+      } label: {
+        Label("Pair another server", systemImage: "qrcode.viewfinder")
+          .font(.system(size: 15, weight: .medium))
+          .frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.bordered)
+      .tint(OCPhone.accent)
+
+      Button(role: .destructive) { model.unpair() } label: {
+        Text("Unpair").font(.system(size: 15, weight: .medium)).frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.borderless)
+      .foregroundStyle(OCPhone.danger)
+    }
+  }
+
+  private var statusPill: some View {
+    HStack(spacing: 5) {
+      Circle().fill(pillColor).frame(width: 6, height: 6)
+      Text(pillLabel).font(OCPhone.mono(10))
+    }
+    .foregroundStyle(pillColor)
+    .padding(.horizontal, 8)
+    .padding(.vertical, 4)
+    .background(Capsule().fill(pillColor.opacity(0.12)))
+  }
+
+  private var pillColor: Color {
+    switch model.status {
+    case .connected: OCPhone.ok
+    case .failed: OCPhone.danger
+    case .checking, .idle: OCPhone.weak
+    }
+  }
+
+  private var pillLabel: String {
+    switch model.status {
+    case .connected: "CONNECTED"
+    case .failed: "OFFLINE"
+    case .checking: "CHECKING"
+    case .idle: "NOT PAIRED"
+    }
+  }
+
+  private var footer: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text("Works over your local network or an \(Text("opencode pair --remote").font(OCPhone.mono(11, weight: .regular))) tunnel. The watch talks to the server directly; this app only hands over the address and token.")
+        .font(.system(size: 12))
+        .foregroundStyle(OCPhone.dim)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func stepRow(_ number: String, _ text: Text) -> some View {
+    HStack(alignment: .top, spacing: 10) {
+      Text(number)
+        .font(OCPhone.mono(12))
+        .foregroundStyle(OCPhone.accent)
+        .frame(width: 14, alignment: .leading)
+      text
+        .font(.system(size: 14))
+        .foregroundStyle(OCPhone.weak)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}

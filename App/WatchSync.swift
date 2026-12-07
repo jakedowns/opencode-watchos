@@ -1,0 +1,129 @@
+import Foundation
+import WatchConnectivity
+
+struct WatchState: Equatable, Sendable {
+  var supported = false
+  var paired = false
+  var installed = false
+  var reachable = false
+  var activationError: String?
+  var lastContextAt: Date?
+
+  var summary: String {
+    if !supported { return "WatchConnectivity isn’t available here" }
+    if let activationError { return activationError }
+    if !paired { return "No Apple Watch paired to this iPhone" }
+    if !installed { return "Install OpenCode on your Watch" }
+    if reachable { return "Watch is connected" }
+    return "Watch will sync when it’s nearby"
+  }
+}
+
+@MainActor
+final class WatchSync: NSObject {
+  private(set) var state = WatchState()
+  var onChange: ((WatchState) -> Void)?
+  private var pending: ServerConfig?
+  private var session: WCSession? { WCSession.isSupported() ? .default : nil }
+
+  func activate() {
+    guard let session else { return }
+    session.delegate = self
+    if session.activationState == .notActivated {
+      session.activate()
+    }
+    refresh()
+  }
+
+  func send(_ config: ServerConfig) {
+    pending = config
+    guard let session, session.activationState == .activated else { return }
+    guard session.isPaired, session.isWatchAppInstalled else { return }
+    deliver(config)
+  }
+
+  private func deliver(_ config: ServerConfig) {
+    guard WCSession.isSupported() else { return }
+    let session = WCSession.default
+    guard let data = try? JSONEncoder().encode(config) else { return }
+    let context: [String: Any] = ["v": 1, "config": data, "sentAt": Date().timeIntervalSince1970]
+    do {
+      try session.updateApplicationContext(context)
+      state.lastContextAt = Date()
+      pending = nil
+      refresh()
+    } catch {
+      // The watch app may not have launched yet; userInfo queues until it does.
+      session.transferUserInfo(context)
+      refresh()
+    }
+  }
+
+  private func refresh() {
+    guard WCSession.isSupported() else { state.supported = false; return }
+    let session = WCSession.default
+    state.supported = true
+    state.paired = session.isPaired
+    state.installed = session.isWatchAppInstalled
+    state.reachable = session.isReachable
+    state.activationError = session.activationState == .activated ? nil : "Waiting for WatchConnectivity"
+    onChange?(state)
+  }
+}
+
+extension WatchSync: WCSessionDelegate {
+  nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
+    let message = error?.localizedDescription
+    Task { @MainActor in
+      self.state.activationError = message
+      self.refresh()
+      self.flushIfPossible()
+    }
+  }
+
+  nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+    Task { @MainActor in
+      self.refresh()
+      self.flushIfPossible()
+    }
+  }
+
+  nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+    Task { @MainActor in
+      self.refresh()
+      self.flushIfPossible()
+    }
+  }
+
+  nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+
+  nonisolated func sessionDidDeactivate(_ session: WCSession) {
+    session.activate()
+  }
+
+  nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+    let wantsConfig = message["request"] as? String == "config"
+    Task { @MainActor in
+      if wantsConfig, let config = self.configured() {
+        self.deliver(config)
+      }
+      self.refresh()
+    }
+  }
+
+  @MainActor
+  private func configured() -> ServerConfig? { pending ?? ServerStore.load() }
+
+  /// Delivers the pending config once the watch can take it.
+  @MainActor
+  private func flushIfPossible() {
+    guard WCSession.isSupported() else { return }
+    let session = WCSession.default
+    guard session.activationState == .activated,
+          session.isPaired,
+          session.isWatchAppInstalled,
+          session.isReachable,
+          let config = pending ?? configured() else { return }
+    deliver(config)
+  }
+}

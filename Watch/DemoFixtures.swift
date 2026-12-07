@@ -1,0 +1,98 @@
+import Foundation
+
+#if DEBUG
+/// Neutral demo content for screenshots and the promo. Never shipped in a
+/// release build, and no server is contacted while it is active.
+enum DemoFixtures {
+  static func snapshots() -> [SessionSnapshot] {
+    let now = Date().timeIntervalSince1970 * 1000
+    func ago(_ minutes: Double) -> Double { now - minutes * 60_000 }
+
+    let auth = SessionSummary(
+      id: "ses_demo_auth",
+      title: "Refactor auth middleware",
+      parentID: nil,
+      time: .init(created: ago(48), updated: ago(1), busy: ago(1), idle: nil),
+      outcome: nil,
+      location: .init(directory: "/Users/you/Projects/acme-api"),
+      model: nil,
+      agent: "build"
+    )
+    let billing = SessionSummary(
+      id: "ses_demo_billing",
+      title: "Upgrade billing API",
+      parentID: nil,
+      time: .init(created: ago(61), updated: ago(6), busy: ago(6), idle: nil),
+      outcome: nil,
+      location: .init(directory: "/Users/you/Projects/billing-service"),
+      model: nil,
+      agent: "build"
+    )
+    let onboarding = SessionSummary(
+      id: "ses_demo_onboarding",
+      title: "Polish onboarding copy",
+      parentID: nil,
+      time: .init(created: ago(20), updated: ago(2), busy: ago(2), idle: nil),
+      outcome: nil,
+      location: .init(directory: "/Users/you/Projects/acme-web"),
+      model: nil,
+      agent: "build"
+    )
+    let checkout = SessionSummary(
+      id: "ses_demo_checkout",
+      title: "Fix flaky checkout test",
+      parentID: nil,
+      time: .init(created: ago(90), updated: ago(30), busy: ago(44), idle: ago(30)),
+      outcome: "succeeded",
+      location: .init(directory: "/Users/you/Projects/acme-web"),
+      model: nil,
+      agent: "build"
+    )
+
+    return [
+      SessionSnapshot(
+        session: auth,
+        state: .needsYou,
+        preview: "Moved the session lookup into middleware. Two tests still fail on clock skew.",
+        permissions: [
+          PermissionRequest(
+            id: "per_demo_auth", sessionID: auth.id, action: "bash",
+            resources: ["npm test"], save: nil
+          )
+        ]
+      ),
+      SessionSnapshot(
+        session: billing,
+        state: .needsYou,
+        preview: "The invoice endpoint is wired up. Pick an environment and I’ll deploy it.",
+        forms: [
+          FormRequest(
+            id: "frm_demo_billing", sessionID: billing.id, title: "Deploy",
+            fields: [
+              FormField(
+                key: "q0", type: "string", title: "Deploy target",
+                description: "Which environment should I deploy to?",
+                required: true,
+                options: [
+                  FormOption(value: "staging", label: "Staging", description: "Deploy to the staging environment"),
+                  FormOption(value: "production", label: "Production", description: "Deploy to production"),
+                ]
+              )
+            ]
+          )
+        ]
+      ),
+      SessionSnapshot(
+        session: onboarding,
+        state: .working,
+        preview: "Rewriting the empty state and the first-run checklist."
+      ),
+      SessionSnapshot(
+        session: checkout,
+        state: .idle,
+        preview: "Pinned the clock in the test harness; the suite is green again."
+      ),
+    ]
+  }
+}
+#endif

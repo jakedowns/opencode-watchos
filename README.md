@@ -1,0 +1,191 @@
+# OpenCode for Apple Watch
+
+A small, native watchOS client for [OpenCode](https://opencode.ai): see what your
+agents are doing, approve tools, answer questions and reply from your wrist.
+
+An iPhone companion app pairs once (QR scan or pasted link) and hands the server
+address and token to the Watch. After that the Watch talks to the OpenCode server
+directly — the phone is not in the request path.
+
+Screenshots use the app’s built-in demo fixtures (`-OC_DEMO fixtures`), not a real
+server or session data.
+
+| Watch home | Permission | Question | New session | iPhone |
+| --- | --- | --- | --- | --- |
+| ![home](docs/home.png) | ![permission](docs/permission.png) | ![question](docs/question.png) | ![new session](docs/new-session.png) | ![phone](docs/phone.png) |
+
+## What it does
+
+- **Needs you** — pending permissions and questions surfaced first, with a tap to
+  allow once, always allow, or reject, and one-tap answers to question forms.
+- **Working** — sessions with a run in flight, plus the latest line the agent wrote.
+- **Recent** — the last few sessions, with a cleaned preview of the newest message.
+- **Reply** — dictation or scribble, with quick replies ("Continue", "Looks good",
+  "Try again"), delivered to the session's prompt endpoint.
+- **New session** — pick a recent project, dictate what to do, and the agent starts
+  immediately.
+- **Stop** — interrupt a running session.
+- **Complications** — a circular/rectangular/inline complication and Smart Stack
+  widget show the needs-you count and the top request, and deep-link into that
+  session.
+- **Direct connection** — the Watch polls the server every 25 seconds while open,
+  with pull-to-refresh and refresh on wrist raise.
+
+## How pairing works
+
+```
+Mac: opencode serve  ──  opencode pair  ──▶  QR / link
+                                                 │
+iPhone app: scan or paste ── GET /auth/connect/<code> ──▶ token
+                                                 │
+                                    WatchConnectivity applicationContext
+                                                 ▼
+Watch app: stores URL + token in the Keychain, then talks to the server directly
+```
+
+The Watch has its own config screen too (**Set up manually**), which is useful for
+an `http://` LAN address and a token copied from `opencode pair`.
+
+## Requirements
+
+- OpenCode v2 on the Mac (`opencode pair` requires a recent v2 build)
+- Xcode 27.2 or newer (the project uses XcodeGen; iOS 18+, watchOS 11+)
+- An Apple Watch paired to the iPhone for the automatic hand-off; the Watch app
+  also works standalone if you enter the server manually
+
+## Getting started
+
+1. On the Mac, in the project you want to control:
+   ```sh
+   opencode pair
+   ```
+   At home this prints LAN addresses. Away from home, expose the server through
+   OpenCode's tunnel:
+   ```sh
+   opencode pair --remote
+   ```
+   The Watch needs a route to the server. A tailnet address (100.x) is not
+   routable from watchOS, so use the LAN address or the remote https URL.
+2. Build and install the iPhone app (below), scan the QR or paste the link.
+3. Open **OpenCode** on the Watch. If it is still on the pairing screen, tap
+   **Sync from iPhone**, or use **Set up manually**.
+
+## Build
+
+```sh
+brew install xcodegen        # once
+xcodegen generate
+open OCWatch.xcodeproj
+```
+
+Pick the **OCWatchPhone** scheme for the iPhone app; the Watch app is embedded and
+installs with it. For a device build set your team in `project.yml`
+(`DEVELOPMENT_TEAM`) and regenerate.
+
+Command line:
+
+```sh
+# iPhone, embedded Watch app included
+xcodebuild -project OCWatch.xcodeproj -scheme OCWatchPhone \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build
+```
+
+There is a small helper for the Watch simulator:
+
+```sh
+scripts/run-watch.sh            # build, install and launch on the 46mm Series 12
+OC_DEV_URL=http://127.0.0.1:4097 OC_DEV_TOKEN=... scripts/run-watch.sh
+```
+
+`OC_DEV_URL`/`OC_DEV_TOKEN` (Debug only) seed a server so you can iterate without
+pairing. `-OC_DEMO 1` (a launch argument, or the `OC_DEMO=1` env var) injects a
+pending permission and question for screenshots; `-OC_DEMO_SCREEN session|form`
+opens one directly.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `Shared/OpenCodeAPI.swift` | Minimal V2 REST client: info, sessions, messages, pending requests, replies, prompts, interrupt |
+| `Shared/Models.swift` | Wire models and the derived session snapshot |
+| `Shared/ServerStore.swift` | Keychain token + defaults record |
+| `App/` | iPhone companion: QR scanner, paste/manual pairing, WatchConnectivity hand-off |
+| `Watch/` | watchOS app: root, home, session detail, new session, setup, request cards |
+| `WatchWidgets/` | WidgetKit complication + Smart Stack extension |
+| `project.yml` | XcodeGen project (three targets; Watch app and widget are embedded in the iPhone app) |
+
+### Endpoints used
+
+- `GET /api/info` — server identity and version
+- `GET /api/session?parentID=null&archived=false&order=desc` — root sessions
+- `GET /api/session/active` — runs in flight (with a `time.busy > time.idle` fallback)
+- `GET /api/session/{id}/message?order=desc&limit=6` — preview text
+- `GET /api/permission/request?location[directory]=…`
+- `GET /api/form?location[directory]=…`
+- `POST /api/session/{id}/permission/{requestID}/reply` — `{"decision":"once|always|reject"}`
+- `POST /api/session/{id}/form/{formID}/reply` — `{"answer":{…}}`
+- `POST /api/session/{id}/prompt` — `{"id":"msg_…","text":"…"}`
+- `POST /api/session/{id}/interrupt?resume=true`
+- `GET /auth/connect/{code}` — single-use pairing redemption
+
+- `POST /api/session` — `{"id","location":{"directory"}}` for a new session
+- `GET /api/location` — the server's default directory
+
+Pending requests are directory-scoped: the Watch only asks for directories of the
+sessions it is showing (at most four), because a location read boots that
+directory's service graph on the server.
+
+## Complications and the Smart Stack
+
+The `OCWatchWidgets` extension ships accessory circular, rectangular, inline and
+corner families. Long-press the watch face → **Edit** → **Complications**, or find
+**OpenCode** in the Smart Stack. It is fed by a small glance record in the app
+group (`group.com.jakedowns.ocwatch`), refreshed by the Watch app after every poll
+and by the widget's own 15-minute timeline. Tapping it opens the session that needs
+you (or Home).
+
+The extension uses the same pairing token to refresh itself; it stays inside the
+app group container on the Watch.
+
+## Install on the paired iPhone and Watch
+
+Set `DEVELOPMENT_TEAM` in `project.yml` to your Apple Developer team. On a device,
+automatic signing creates the profiles and the app group; the Watch must be
+registered and in Developer Mode.
+
+```sh
+xcodebuild -project OCWatch.xcodeproj -scheme OCWatchPhone \
+  -destination 'platform=iOS,id=<iphone-udid>' -allowProvisioningUpdates build
+
+xcrun devicectl device install app --device <iphone-udid> \
+  build/Build/Products/Debug-iphoneos/'OpenCode Watch.app'
+
+# The Watch app can be pushed directly when the bridge is slow:
+xcrun devicectl device install app --device <watch-udid> \
+  build/Build/Products/Debug-iphoneos/'OpenCode Watch.app'/Watch/OCWatch.app
+```
+
+Developer Mode must be on for the Watch (Settings → Privacy & Security). The Watch
+app is also embedded in the iPhone app, so a normal install from Xcode puts it on
+the Watch once the two are paired.
+
+## Known limits (v1)
+
+- **No push.** The Watch refreshes while the app is open and the complication
+  refreshes on its timeline; a request raised while both are closed shows up the
+  next time either wakes. Wiring the notify relay to APNs is the next step.
+- **One server**, no multi-server switcher.
+- **Text input** is dictation/scribble through watchOS's own entry sheet.
+- Rich tool output, diffs and attachments are not rendered; the Watch shows the
+  agent's prose and one-line tool status.
+- WatchConnectivity needs the phone app and the embedded Watch app to be installed
+  as a pair; installing only the `.watchkitapp` bundle by hand makes the iPhone
+  report "not installed" until the phone app installs it.
+
+## Security
+
+- The pairing token lives in the iOS/watchOS Keychain (`kSecAttrAccessibleAfterFirstUnlock`).
+- The Watch uses HTTP Basic (`opencode:<token>`) directly against the server, same as
+  the mobile apps.
+- On a LAN that means plain `http://`; outside the LAN use the `https://` tunnel URL.
+- WatchConnectivity's `applicationContext` is encrypted in transit by the OS.

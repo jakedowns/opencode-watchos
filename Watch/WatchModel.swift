@@ -1,0 +1,539 @@
+import Foundation
+import Observation
+import WatchKit
+import WidgetKit
+
+@MainActor
+@Observable
+final class WatchModel {
+  enum Phase: Equatable {
+    case idle
+    case loading
+    case ready
+    case offline
+  }
+
+  private(set) var config: ServerConfig?
+  private(set) var info: ServerInfo?
+  private(set) var snapshots: [SessionSnapshot] = []
+  var phase: Phase = .idle
+  var lastUpdated: Date?
+  var errorText: String?
+  var isRefreshing = false
+  var actionInFlight: String?
+
+  private var api: OpenCodeAPI?
+  private var previews: [String: String] = [:]
+  private var previewStamps: [String: Double] = [:]
+  /// Child session → root session. A subagent's permission or question arrives
+  /// under the child's ID; the Watch only lists roots, so requests have to be
+  /// resolved up their family before they can be attached.
+  private var rootCache: [String: String] = [:]
+
+  private static let cacheKey = "watch.sessions.cache.v1"
+
+  private struct CachedSessions: Codable {
+    var server: String
+    var savedAt: Date
+    var snapshots: [SessionSnapshot]
+  }
+
+  init() {
+    config = ServerStore.load()
+    #if DEBUG
+    let devURL = ProcessInfo.processInfo.environment["OC_DEV_URL"]
+      ?? UserDefaults.standard.string(forKey: "OC_DEV_URL")
+    let devToken = ProcessInfo.processInfo.environment["OC_DEV_TOKEN"]
+      ?? UserDefaults.standard.string(forKey: "OC_DEV_TOKEN")
+    if let url = devURL, let token = devToken {
+      let seeded = ServerConfig(name: "Local", urls: [url], username: "opencode", token: token)
+      if config?.urls.first != url || config?.token != token {
+        ServerStore.save(seeded)
+        WidgetBridge.saveConfig(seeded)
+        config = seeded
+      }
+    }
+    #endif
+    restoreCache()
+  }
+
+  var needsYou: [SessionSnapshot] { snapshots.filter(\.needsYou) }
+  var working: [SessionSnapshot] { snapshots.filter { $0.state == .working }.prefix(4).map { $0 } }
+  var recentAll: [SessionSnapshot] { snapshots.filter { !$0.needsYou && $0.state != .working } }
+  var recent: [SessionSnapshot] { recentAll.prefix(6).map { $0 } }
+  var serverName: String { config?.displayName ?? "OpenCode" }
+
+  /// Project folders from the sessions on screen, newest first.
+  var recentDirectories: [String] {
+    var seen: Set<String> = []
+    return snapshots
+      .compactMap { $0.session.location?.directory }
+      .filter { !$0.isEmpty && seen.insert($0).inserted }
+  }
+
+  func reload() {
+    let previous = config
+    config = ServerStore.load()
+    if let config { WidgetBridge.saveConfig(config) }
+    if config == nil {
+      phase = .idle
+      snapshots = []
+      info = nil
+      api = nil
+      previews = [:]
+      previewStamps = [:]
+      rootCache = [:]
+      lastUpdated = nil
+      UserDefaults.standard.removeObject(forKey: Self.cacheKey)
+    } else if config != previous {
+      snapshots = []
+      previews = [:]
+      previewStamps = [:]
+      rootCache = [:]
+      lastUpdated = nil
+      restoreCache()
+    }
+  }
+
+  func saveManual(url: String, username: String, token: String) async -> String? {
+    let config = ServerConfig(
+      name: ServerInfoName(from: url),
+      urls: [url],
+      username: username.isEmpty ? "opencode" : username,
+      token: token
+    )
+    guard let resolved = await OpenCodeAPI.connect(config) else {
+      return "Couldn’t reach that server"
+    }
+    var saved = resolved.config
+    if let host = resolved.info.hostname, !host.isEmpty {
+      saved.name = host.replacingOccurrences(of: ".local", with: "")
+    }
+    persist(saved)
+    info = resolved.info
+    snapshots = []
+    lastUpdated = nil
+    await refresh(force: true)
+    return nil
+  }
+
+  func disconnect() {
+    ServerStore.clear()
+    WidgetBridge.clearConfig()
+    WidgetBridge.saveGlance(WatchGlance())
+    WidgetCenter.shared.reloadAllTimelines()
+    config = nil
+    api = nil
+    snapshots = []
+    info = nil
+    phase = .idle
+    lastUpdated = nil
+    previews = [:]
+    previewStamps = [:]
+    rootCache = [:]
+    UserDefaults.standard.removeObject(forKey: Self.cacheKey)
+  }
+
+  // MARK: Refresh
+
+  func refresh(force: Bool = false) async {
+    guard let config else { return }
+    guard !isRefreshing || force else { return }
+    #if DEBUG
+    if Demo.isFixtures {
+      snapshots = DemoFixtures.snapshots()
+      phase = .ready
+      lastUpdated = Date()
+      errorText = nil
+      return
+    }
+    #endif
+    if phase == .idle { phase = .loading }
+    isRefreshing = true
+    errorText = nil
+    defer { isRefreshing = false }
+
+    guard let resolved = await OpenCodeAPI.connect(config) else {
+      phase = .offline
+      errorText = "Couldn’t reach \(config.displayAddress)"
+      return
+    }
+
+    if resolved.config.urls != config.urls {
+      persist(resolved.config)
+    }
+    let api = OpenCodeAPI(config: resolved.config)
+    self.api = api
+    info = resolved.info
+    WidgetBridge.saveConfig(resolved.config)
+
+    do {
+      async let sessionsTask = api.sessions(limit: 24)
+      async let activeTask = api.active()
+      let sessions = try await sessionsTask
+      let active = (try? await activeTask) ?? []
+
+      let attention = await loadAttention(api: api, sessions: sessions)
+      var previews = self.previews
+      var stamps = self.previewStamps
+
+      let interesting = sessions
+        .filter { active.contains($0.id) || attention.needs(id: $0.id) || $0.updatedAt > Date().addingTimeInterval(-86_400) }
+        .prefix(6)
+
+      for session in interesting {
+        let stamp = session.time?.updated ?? 0
+        if stamps[session.id] == stamp, let cached = previews[session.id], !cached.isEmpty { continue }
+        guard let messages = try? await api.messages(sessionID: session.id, limit: 6) else { continue }
+        let preview = Self.preview(from: messages)
+        previews[session.id] = preview
+        stamps[session.id] = stamp
+      }
+
+      let previouslyWaiting = Set(snapshots.filter(\.needsYou).map(\.id))
+      snapshots = sessions.map { session in
+        let permissions = attention.permissions.filter { permission in
+          attention.root(for: permission.sessionID) == session.id
+        }
+        let forms = attention.forms.filter { form in
+          form.sessionID == "global" || attention.root(for: form.sessionID) == session.id
+        }
+        let state: RunState
+        if !permissions.isEmpty || !forms.isEmpty {
+          state = .needsYou
+        } else if active.contains(session.id) || session.isRunning {
+          state = .working
+        } else if session.outcome == "failed" {
+          state = .failed
+        } else if session.outcome == "interrupted" {
+          state = .interrupted
+        } else {
+          state = .idle
+        }
+        return SessionSnapshot(
+          session: session,
+          state: state,
+          preview: previews[session.id],
+          permissions: permissions,
+          forms: forms
+        )
+      }
+      .filter { $0.state != .idle || $0.session.updatedAt > Date().addingTimeInterval(-60 * 60 * 24 * 21) }
+      .prefix(18)
+      .map { $0 }
+      .sorted(by: Self.ordering)
+
+      saveCache()
+      self.previews = previews
+      self.previewStamps = stamps
+      #if DEBUG
+      if Demo.isOn { injectDemoRequests() }
+      #endif
+      let waiting = Set(snapshots.filter(\.needsYou).map(\.id))
+      if !waiting.subtracting(previouslyWaiting).isEmpty, phase == .ready {
+        WKInterfaceDevice.current().play(.notification)
+      }
+      phase = .ready
+      lastUpdated = Date()
+      publishGlance()
+      if snapshots.isEmpty { errorText = nil }
+    } catch APIError.unauthorized {
+      phase = .offline
+      errorText = "Token rejected. Pair again on your iPhone."
+    } catch {
+      phase = .offline
+      errorText = (error as? LocalizedError)?.errorDescription ?? "Couldn’t reach the server"
+    }
+  }
+
+  #if DEBUG
+  /// Screenshot mode: a pending permission and question on the freshest
+  /// sessions, so the request UI can be previewed without staging a real ask.
+  private func injectDemoRequests() {
+    guard !snapshots.isEmpty else { return }
+    var first = snapshots[0]
+    first.state = .needsYou
+    first.permissions = [
+      PermissionRequest(id: "per_demo", sessionID: first.id, action: "bash", resources: ["npm run build"], save: nil)
+    ]
+    snapshots[0] = first
+    if snapshots.count >= 2 {
+      var second = snapshots[1]
+      second.state = .needsYou
+      second.forms = [
+        FormRequest(id: "frm_demo", sessionID: second.id, title: "Deploy to production?", fields: [
+          FormField(key: "choice", type: "string", title: nil, description: nil, required: true, options: [
+            FormOption(value: "yes", label: "Deploy it", description: "Ship the build now"),
+            FormOption(value: "no", label: "Not yet", description: "Keep it local"),
+          ])
+        ])
+      ]
+      snapshots[1] = second
+    }
+  }
+  #endif
+
+  private struct Attention {
+    var permissions: [PermissionRequest] = []
+    var forms: [FormRequest] = []
+    var directories: Set<String> = []
+    var rootFor: [String: String] = [:]
+
+    func root(for sessionID: String) -> String {
+      sessionID == "global" ? sessionID : (rootFor[sessionID] ?? sessionID)
+    }
+
+    func needs(id: String) -> Bool {
+      permissions.contains { root(for: $0.sessionID) == id }
+        || forms.contains { $0.sessionID == "global" || root(for: $0.sessionID) == id }
+    }
+  }
+
+  /// Pending requests live behind `location[directory]`, which boots that
+  /// directory's whole service graph. Only ask for directories on screen.
+  private func loadAttention(api: OpenCodeAPI, sessions: [SessionSummary]) async -> Attention {
+    var seen: Set<String> = []
+    let directories = sessions.compactMap(\.location?.directory).filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(4)
+
+    var combined = await withTaskGroup(of: Attention.self, returning: Attention.self) { group in
+      for directory in directories {
+        group.addTask {
+          async let permissions = (try? await api.permissions(directory: directory)) ?? []
+          async let forms = (try? await api.forms(directory: directory)) ?? []
+          return Attention(permissions: await permissions, forms: await forms, directories: [directory])
+        }
+      }
+      var combined = Attention()
+      for await part in group {
+        combined.permissions += part.permissions
+        combined.forms += part.forms
+        combined.directories.formUnion(part.directories)
+      }
+      return combined
+    }
+
+    // A request raised by a subagent carries the child session's ID. Walk the
+    // family up to the root that is actually on screen, preserving the original
+    // ID so replies still target the child.
+    let roots = Set(sessions.map(\.id))
+    let pendingIDs = Set(combined.permissions.map(\.sessionID) + combined.forms.map(\.sessionID))
+      .filter { $0 != "global" }
+    for sessionID in pendingIDs {
+      combined.rootFor[sessionID] = await resolveRoot(api: api, sessionID: sessionID, roots: roots)
+    }
+    return combined
+  }
+
+  private func resolveRoot(api: OpenCodeAPI, sessionID: String, roots: Set<String>) async -> String {
+    if roots.contains(sessionID) { return sessionID }
+    if let cached = rootCache[sessionID] { return cached }
+    var current = sessionID
+    var lineage: [String] = []
+    var visited: Set<String> = []
+    while visited.insert(current).inserted {
+      if roots.contains(current) {
+        for id in lineage { rootCache[id] = current }
+        rootCache[current] = current
+        return current
+      }
+      lineage.append(current)
+      guard let session = try? await api.session(id: current) else { return sessionID }
+      if let parent = session.parentID, !parent.isEmpty {
+        current = parent
+      } else {
+        for id in lineage { rootCache[id] = current }
+        rootCache[current] = current
+        return current
+      }
+    }
+    return sessionID
+  }
+
+  private static func preview(from messages: [TranscriptMessage]) -> String {
+    for message in messages where message.type == "assistant" {
+      let text = clean(message.plainText)
+      if !text.isEmpty { return text }
+      if let tool = message.toolLine { return tool }
+    }
+    return clean(messages.first?.plainText ?? "")
+  }
+
+  /// Markdown decoration and page blocks read as noise on a watch row.
+  private static func clean(_ text: String) -> String {
+    var text = text
+    text = text.replacingOccurrences(of: #"<page>[\s\S]*?</page>"#, with: "", options: .regularExpression)
+    let fence = String(repeating: Character(UnicodeScalar(96)!), count: 3)
+    text = text.replacingOccurrences(of: fence + "[\\s\\S]*?" + fence, with: "code", options: .regularExpression)
+    text = text.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]+\)"#, with: "$1", options: .regularExpression)
+    text = text.replacingOccurrences(of: "[*_\u{60}>#]+", with: "", options: .regularExpression)
+    text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    return text.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private static func ordering(_ a: SessionSnapshot, _ b: SessionSnapshot) -> Bool {
+    let rank: (SessionSnapshot) -> Int = {
+      switch $0.state {
+      case .needsYou: 0
+      case .working: 1
+      case .failed: 2
+      case .interrupted: 3
+      case .idle: 4
+      }
+    }
+    if rank(a) != rank(b) { return rank(a) < rank(b) }
+    return a.session.updatedAt > b.session.updatedAt
+  }
+
+  // MARK: Cache
+
+  /// Stable identity for the saved snapshot, so a different server never shows
+  /// another server's sessions while it connects.
+  private static func cacheID(_ config: ServerConfig) -> String {
+    config.urls.sorted().joined(separator: "|") + "|" + config.username
+  }
+
+  private func restoreCache() {
+    guard let config,
+          let data = UserDefaults.standard.data(forKey: Self.cacheKey),
+          let cache = try? JSONDecoder().decode(CachedSessions.self, from: data),
+          cache.server == Self.cacheID(config),
+          !cache.snapshots.isEmpty else { return }
+    snapshots = cache.snapshots
+    lastUpdated = cache.savedAt
+    phase = .loading
+    previews = Dictionary(uniqueKeysWithValues: snapshots.compactMap { snapshot in
+      snapshot.preview.map { (snapshot.id, $0) }
+    })
+    previewStamps = Dictionary(uniqueKeysWithValues: snapshots.map { snapshot in
+      (snapshot.id, snapshot.session.time?.updated ?? 0)
+    })
+  }
+
+  /// Persist what the wrist last saw. Previews are trimmed; the row only shows
+  /// a couple of lines, and the cache should stay small.
+  private func saveCache() {
+    guard let config else { return }
+    let trimmed = snapshots.prefix(18).map { snapshot -> SessionSnapshot in
+      var copy = snapshot
+      if let preview = copy.preview, preview.count > 600 {
+        copy.preview = String(preview.prefix(600))
+      }
+      return copy
+    }
+    let cache = CachedSessions(server: Self.cacheID(config), savedAt: Date(), snapshots: Array(trimmed))
+    guard let data = try? JSONEncoder().encode(cache) else { return }
+    UserDefaults.standard.set(data, forKey: Self.cacheKey)
+  }
+
+  private func persist(_ config: ServerConfig) {
+    ServerStore.save(config)
+    WidgetBridge.saveConfig(config)
+    self.config = config
+  }
+
+  /// Mirror the wrist glance into the widget container and ask WidgetKit to
+  /// redraw the complication now rather than on its next timeline.
+  private func publishGlance() {
+    let waiting = snapshots.filter(\.needsYou)
+    let top = waiting.first
+    let glance = WatchGlance(
+      needsYou: waiting.count,
+      working: snapshots.filter { $0.state == .working }.count,
+      topSessionID: top?.id,
+      topTitle: top?.title,
+      topRequest: top.flatMap { snapshot in
+        snapshot.permissions.first?.summary ?? snapshot.forms.first?.title
+      },
+      updatedAt: Date()
+    )
+    WidgetBridge.saveGlance(glance)
+    WidgetCenter.shared.reloadAllTimelines()
+  }
+
+  // MARK: Actions
+
+  func reply(to permission: PermissionRequest, decision: String) async {
+    guard let api else { return }
+    actionInFlight = permission.id
+    defer { actionInFlight = nil }
+    do {
+      try await api.reply(permission: permission, decision: decision)
+      WKInterfaceDevice.current().play(.success)
+      await refresh(force: true)
+    } catch {
+      WKInterfaceDevice.current().play(.failure)
+      errorText = (error as? LocalizedError)?.errorDescription ?? "Couldn’t send that answer"
+    }
+  }
+
+  func answer(form: FormRequest, answers: [String: FormAnswer], directory: String) async {
+    guard let api else { return }
+    actionInFlight = form.id
+    defer { actionInFlight = nil }
+    do {
+      try await api.answer(form: form, answers: answers, directory: directory)
+      WKInterfaceDevice.current().play(.success)
+      await refresh(force: true)
+    } catch {
+      WKInterfaceDevice.current().play(.failure)
+      errorText = (error as? LocalizedError)?.errorDescription ?? "Couldn’t send that answer"
+    }
+  }
+
+  func createSession(directory: String, text: String) async -> SessionSnapshot? {
+    guard let api else { return nil }
+    actionInFlight = "new-session"
+    defer { actionInFlight = nil }
+    do {
+      let session = try await api.createSession(directory: directory, prompt: text)
+      WKInterfaceDevice.current().play(.success)
+      await refresh(force: true)
+      return snapshots.first { $0.id == session.id }
+        ?? SessionSnapshot(session: session, state: .working, preview: text)
+    } catch {
+      WKInterfaceDevice.current().play(.failure)
+      errorText = "Couldn’t start that session"
+      return nil
+    }
+  }
+
+  func defaultDirectory() async -> String? {
+    if let first = recentDirectories.first { return first }
+    if let api { return await api.defaultDirectory() }
+    guard let config, let resolved = await OpenCodeAPI.connect(config) else { return nil }
+    return await OpenCodeAPI(config: resolved.config).defaultDirectory()
+  }
+
+  func stop(_ session: SessionSummary) async {
+    guard let api else { return }
+    actionInFlight = session.id
+    defer { actionInFlight = nil }
+    do {
+      try await api.interrupt(sessionID: session.id)
+      WKInterfaceDevice.current().play(.click)
+      await refresh(force: true)
+    } catch {
+      errorText = "Couldn’t stop that session"
+    }
+  }
+
+  func send(_ text: String, to session: SessionSummary) async -> Bool {
+    guard let api, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+    actionInFlight = session.id
+    defer { actionInFlight = nil }
+    do {
+      try await api.prompt(sessionID: session.id, text: text)
+      WKInterfaceDevice.current().play(.success)
+      await refresh(force: true)
+      return true
+    } catch {
+      WKInterfaceDevice.current().play(.failure)
+      errorText = "Couldn’t send that message"
+      return false
+    }
+  }
+}
+
+private func ServerInfoName(from url: String) -> String {
+  URLComponents(string: url)?.host ?? "OpenCode"
+}

@@ -1,0 +1,122 @@
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class PhoneModel {
+  enum Status: Equatable {
+    case idle
+    case checking
+    case connected
+    case failed(String)
+  }
+
+  private(set) var config: ServerConfig?
+  private(set) var info: ServerInfo?
+  var status: Status = .idle
+  var watch: WatchState = .init()
+  var pairing = false
+  var pairingError: String?
+  var sentToWatchAt: Date?
+
+  let sync = WatchSync()
+
+  init() {
+    config = ServerStore.load()
+    #if DEBUG
+    if config == nil,
+       let url = ProcessInfo.processInfo.environment["OC_DEV_URL"],
+       let token = ProcessInfo.processInfo.environment["OC_DEV_TOKEN"] {
+      let seeded = ServerConfig(name: "Local", urls: [url], token: token)
+      ServerStore.save(seeded)
+      config = seeded
+    }
+    #endif
+    sync.onChange = { [weak self] state in
+      self?.watch = state
+      if state.reachable, let config = self?.config {
+        self?.sync.send(config)
+        self?.sentToWatchAt = Date()
+      }
+    }
+    sync.activate()
+    if config != nil {
+      Task { await verify() }
+    }
+  }
+
+  var isConfigured: Bool { config != nil }
+
+  func verify() async {
+    guard let config else { return }
+    status = .checking
+    if let resolved = await OpenCodeAPI.connect(config) {
+      self.config = resolved.config
+      info = resolved.info
+      status = .connected
+      ServerStore.save(resolved.config)
+      sync.send(resolved.config)
+      sentToWatchAt = Date()
+    } else {
+      status = .failed("Couldn’t reach \(config.displayAddress)")
+    }
+  }
+
+  func pair(_ target: PairingTarget) async {
+    pairing = true
+    pairingError = nil
+    defer { pairing = false }
+
+    guard let (config, info) = await PairingLink.redeem(target) else {
+      pairingError = "That pairing code didn’t work. Run \(opencodePairCommand) again and scan the new code."
+      return
+    }
+    adopt(config, info: info)
+  }
+
+  func saveManual(url: String, username: String, token: String) async -> String? {
+    let config = ServerConfig(
+      name: URLComponents(string: url)?.host ?? "OpenCode",
+      urls: [url],
+      username: username.isEmpty ? "opencode" : username,
+      token: token
+    )
+    guard let resolved = await OpenCodeAPI.connect(config) else {
+      return "Couldn’t reach that server. Check the address and token."
+    }
+    adopt(resolved.config, info: resolved.info)
+    return nil
+  }
+
+  private func adopt(_ config: ServerConfig, info: ServerInfo?) {
+    var config = config
+    // The name in the pairing link (the person's label) wins over the Mac's
+    // own hostname; fall back to the hostname when the link didn't carry one.
+    if config.name.isEmpty || config.name == "OpenCode",
+       let host = info?.hostname, !host.isEmpty {
+      config.name = host.replacingOccurrences(of: ".local", with: "")
+    }
+    self.config = config
+    self.info = info
+    status = .connected
+    ServerStore.save(config)
+    sync.send(config)
+    sentToWatchAt = Date()
+  }
+
+  func unpair() {
+    ServerStore.clear()
+    config = nil
+    info = nil
+    status = .idle
+    sentToWatchAt = nil
+  }
+
+  func resendToWatch() {
+    guard let config else { return }
+    sync.send(config)
+    sentToWatchAt = Date()
+  }
+
+  var opencodePairCommand: String { "opencode pair" }
+}

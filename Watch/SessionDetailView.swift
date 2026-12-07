@@ -1,0 +1,410 @@
+import SwiftUI
+
+struct SessionDetailView: View {
+  let sessionID: String
+  let fallback: SessionSnapshot
+  @Bindable var model: WatchModel
+  @State private var showReply = false
+  @State private var answers: [String: String] = [:]
+
+  private var snapshot: SessionSnapshot {
+    model.snapshots.first { $0.id == sessionID } ?? fallback
+  }
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 11) {
+        header
+        if model.phase == .offline, let last = model.lastUpdated {
+          HStack(spacing: 4) {
+            Image(systemName: "wifi.slash").font(.system(size: 9))
+            Text("Offline · last known \(RelativeTime.short(last))").font(OC.meta(9))
+          }
+          .foregroundStyle(OC.danger)
+        }
+        if !snapshot.permissions.isEmpty || !snapshot.forms.isEmpty {
+          requests
+        }
+        if let preview = snapshot.preview, !preview.isEmpty {
+          latest(preview)
+        } else if snapshot.permissions.isEmpty && snapshot.forms.isEmpty {
+          Text("Waiting for the first message.")
+            .font(OC.body(12))
+            .foregroundStyle(OC.weak)
+            .ocCard()
+        }
+        actions
+      }
+      .padding(.horizontal, 2)
+      .padding(.bottom, 54)
+    }
+    .background(OC.canvas)
+    .navigationTitle("")
+    .navigationBarTitleDisplayMode(.inline)
+    .refreshable { await model.refresh(force: true) }
+    .sheet(isPresented: $showReply) {
+      ReplySheet(model: model, snapshot: snapshot)
+    }
+  }
+
+  private var actions: some View {
+    VStack(spacing: 7) {
+      Button { showReply = true } label: {
+        HStack(spacing: 5) {
+          Image(systemName: "mic.fill").font(.system(size: 12))
+          Text("Reply").font(OC.meta(12))
+        }
+        .frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.borderedProminent)
+      .tint(OC.accent)
+      .foregroundStyle(.black)
+
+      if snapshot.state == .working {
+        Button { Task { await model.stop(snapshot.session) } } label: {
+          HStack(spacing: 5) {
+            Image(systemName: "stop.fill").font(.system(size: 11))
+            Text("Stop").font(OC.meta(12))
+          }
+          .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(OC.danger)
+      }
+    }
+  }
+
+  private var header: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(snapshot.title)
+        .font(OC.title(15))
+        .foregroundStyle(OC.text)
+        .fixedSize(horizontal: false, vertical: true)
+
+      HStack(spacing: 5) {
+        StatusDot(state: snapshot.state, size: 6)
+        Text(snapshot.state.label)
+          .font(OC.meta(10))
+          .foregroundStyle(snapshot.needsYou ? OC.accent : OC.weak)
+        Text("·").foregroundStyle(OC.dim)
+        Text(RelativeTime.short(snapshot.session.lastActivity))
+          .font(OC.meta(10))
+          .foregroundStyle(OC.dim)
+        if let agent = snapshot.session.agent {
+          Text("·").foregroundStyle(OC.dim)
+          Text(agent).font(OC.meta(10)).foregroundStyle(OC.dim)
+        }
+        Spacer(minLength: 0)
+      }
+    }
+  }
+
+  private var requests: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      ForEach(snapshot.permissions) { permission in
+        PermissionCard(model: model, permission: permission, directory: snapshot.session.directory)
+      }
+      ForEach(snapshot.forms) { form in
+        FormCard(model: model, form: form, directory: snapshot.session.directory)
+      }
+    }
+  }
+
+  private func latest(_ text: String) -> some View {
+    VStack(alignment: .leading, spacing: 5) {
+      Text("LATEST")
+        .font(OC.meta(9))
+        .tracking(1.3)
+        .foregroundStyle(OC.dim)
+      Text(text)
+        .font(OC.body(12))
+        .foregroundStyle(OC.text.opacity(0.92))
+        .lineSpacing(1.5)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .ocCard()
+  }
+}
+
+// MARK: - Requests
+
+struct PermissionCard: View {
+  @Bindable var model: WatchModel
+  let permission: PermissionRequest
+  let directory: String
+  @State private var expanded = false
+
+  private var working: Bool { model.actionInFlight == permission.id }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 5) {
+        Image(systemName: "hand.raised.fill").font(.system(size: 10))
+        Text("PERMISSION").font(OC.meta(9)).tracking(1.2)
+        Spacer(minLength: 0)
+      }
+      .foregroundStyle(OC.accent)
+
+      Text(permission.action)
+        .font(OC.title(14))
+        .foregroundStyle(OC.text)
+        .lineLimit(2)
+
+      if let resources = permission.resources, !resources.isEmpty {
+        Text(resources.prefix(2).joined(separator: "\n"))
+          .font(OC.meta(10))
+          .foregroundStyle(OC.weak)
+          .lineLimit(expanded ? 8 : 2)
+      }
+
+      if working {
+        HStack(spacing: 5) {
+          ProgressView().controlSize(.mini)
+          Text("Sending…").font(OC.meta(10)).foregroundStyle(OC.weak)
+        }
+      } else {
+        Button("Allow once") {
+          Task { await model.reply(to: permission, decision: "once") }
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(OC.accent)
+        .foregroundStyle(.black)
+
+        HStack(spacing: 6) {
+          Button("Always") {
+            Task { await model.reply(to: permission, decision: "always") }
+          }
+          Button("Reject") {
+            Task { await model.reply(to: permission, decision: "reject") }
+          }
+          .tint(OC.danger)
+        }
+        .buttonStyle(.bordered)
+        .font(OC.meta(11))
+      }
+    }
+    .ocCard()
+  }
+}
+
+struct FormCard: View {
+  @Bindable var model: WatchModel
+  let form: FormRequest
+  let directory: String
+  @State private var answers: [String: String] = [:]
+
+  private var fields: [FormField] { form.fields ?? [] }
+  private var working: Bool { model.actionInFlight == form.id }
+  private var singleChoice: FormField? {
+    fields.count == 1 && fields[0].choiceOptions?.isEmpty == false ? fields[0] : nil
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 5) {
+        Image(systemName: "questionmark.bubble.fill").font(.system(size: 10))
+        Text("QUESTION").font(OC.meta(9)).tracking(1.2)
+        Spacer(minLength: 0)
+      }
+      .foregroundStyle(OC.accent)
+
+      if let field = singleChoice {
+        Text(questionText(field))
+          .font(OC.title(13))
+          .foregroundStyle(OC.text)
+          .fixedSize(horizontal: false, vertical: true)
+      } else {
+        Text(form.title)
+          .font(OC.title(13))
+          .foregroundStyle(OC.text)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+
+      if let field = singleChoice, let options = field.choiceOptions {
+        ForEach(options.prefix(5)) { option in
+          Button {
+            submit(field: field, value: option.value)
+          } label: {
+            VStack(alignment: .leading, spacing: 1) {
+              Text(option.label).font(OC.meta(12))
+              if let description = option.description, !description.isEmpty {
+                Text(description).font(OC.body(10)).foregroundStyle(OC.weak).lineLimit(1)
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .buttonStyle(.bordered)
+          .disabled(working)
+        }
+      } else {
+        ForEach(fields.prefix(3)) { field in
+          fieldView(field)
+        }
+        Button {
+          submitAll()
+        } label: {
+          HStack(spacing: 5) {
+            if working { ProgressView().controlSize(.mini) }
+            Text(working ? "Sending…" : "Submit")
+          }
+          .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(OC.accent)
+        .foregroundStyle(.black)
+        .disabled(working || !isComplete)
+      }
+
+      if working && singleChoice != nil {
+        HStack(spacing: 5) {
+          ProgressView().controlSize(.mini)
+          Text("Sending…").font(OC.meta(10)).foregroundStyle(OC.weak)
+        }
+      }
+    }
+    .ocCard()
+  }
+
+  @ViewBuilder
+  private func fieldView(_ field: FormField) -> some View {
+    if let options = field.choiceOptions {
+      VStack(alignment: .leading, spacing: 4) {
+        if let title = field.title { Text(title).font(OC.meta(10)).foregroundStyle(OC.weak) }
+        ForEach(options.prefix(4)) { option in
+          Button {
+            answers[field.key] = option.value
+          } label: {
+            HStack(spacing: 4) {
+              Image(systemName: answers[field.key] == option.value ? "largecircle.fill.circle" : "circle")
+                .font(.system(size: 9))
+              Text(option.label).font(OC.meta(11)).lineLimit(1)
+              Spacer(minLength: 0)
+            }
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(answers[field.key] == option.value ? OC.accent : OC.text)
+        }
+      }
+    } else if field.type == "boolean" {
+      VStack(alignment: .leading, spacing: 4) {
+        if let title = field.title { Text(title).font(OC.meta(10)).foregroundStyle(OC.weak) }
+        HStack(spacing: 6) {
+          Button("Yes") { answers[field.key] = "true" }
+            .buttonStyle(.bordered)
+            .tint(answers[field.key] == "true" ? OC.accent : OC.surfaceHigh)
+          Button("No") { answers[field.key] = "false" }
+            .buttonStyle(.bordered)
+            .tint(answers[field.key] == "false" ? OC.accent : OC.surfaceHigh)
+        }
+        .font(OC.meta(11))
+      }
+    } else {
+      TextFieldLink(prompt: Text(field.title ?? "Your answer"), label: {
+        VStack(alignment: .leading, spacing: 1) {
+          Text((field.title ?? field.key).uppercased()).font(OC.meta(9)).foregroundStyle(OC.dim)
+          Text(answers[field.key] ?? "Tap to answer")
+            .font(OC.meta(11))
+            .foregroundStyle(answers[field.key] == nil ? OC.dim : OC.text)
+            .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }, onSubmit: { answers[field.key] = $0 })
+    }
+  }
+
+  /// The question tool puts the actual question in the field's description and
+  /// a generic "Questions" title on the form.
+  private func questionText(_ field: FormField) -> String {
+    if let description = field.description, !description.isEmpty { return description }
+    if let title = field.title, !title.isEmpty { return title }
+    return form.title
+  }
+
+  private var isComplete: Bool {
+    fields.allSatisfy { field in
+      if field.required == true { return answers[field.key] != nil }
+      return true
+    }
+  }
+
+  private func submit(field: FormField, value: String) {
+    guard !working else { return }
+    Task { await model.answer(form: form, answers: [field.key: .string(value)], directory: directory) }
+  }
+
+  private func submitAll() {
+    guard !working else { return }
+    var payload: [String: FormAnswer] = [:]
+    for field in fields {
+      guard let answer = answers[field.key] else { continue }
+      if field.type == "boolean" {
+        payload[field.key] = .boolean(answer == "true")
+      } else {
+        payload[field.key] = .string(answer)
+      }
+    }
+    Task { await model.answer(form: form, answers: payload, directory: directory) }
+  }
+}
+
+// MARK: - Reply
+
+struct ReplySheet: View {
+  @Bindable var model: WatchModel
+  let snapshot: SessionSnapshot
+  @Environment(\.dismiss) private var dismiss
+  @State private var sending = false
+  @State private var error: String?
+
+  private let quick: [String] = ["Continue", "Looks good", "Try again"]
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("Reply to \(snapshot.title)")
+          .font(OC.meta(10))
+          .foregroundStyle(OC.weak)
+          .lineLimit(2)
+
+        ForEach(quick, id: \.self) { text in
+          Button(text) { send(text) }
+            .buttonStyle(.bordered)
+            .font(OC.meta(11))
+            .disabled(sending)
+        }
+
+        TextFieldLink(prompt: Text("Say something"), label: {
+          HStack(spacing: 5) {
+            Image(systemName: "mic.fill").font(.system(size: 11))
+            Text("Dictate a reply").font(OC.meta(11))
+          }
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 2)
+        }, onSubmit: { send($0) })
+
+        if sending {
+          HStack(spacing: 5) {
+            ProgressView().controlSize(.mini)
+            Text("Sending…").font(OC.meta(10)).foregroundStyle(OC.weak)
+          }
+        }
+        if let error {
+          Text(error).font(OC.meta(10)).foregroundStyle(OC.danger)
+        }
+      }
+      .padding(.horizontal, 2)
+    }
+    .background(OC.canvas)
+  }
+
+  private func send(_ text: String) {
+    guard !sending else { return }
+    sending = true
+    error = nil
+    Task {
+      let ok = await model.send(text, to: snapshot.session)
+      sending = false
+      if ok { dismiss() } else { error = "Couldn’t send that message" }
+    }
+  }
+}

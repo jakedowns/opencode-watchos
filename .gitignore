@@ -1,0 +1,15 @@
+promo/
+build/
+build-device/
+ref/
+shots/
+.shots/
+*.xcodeproj
+DerivedData/
+.DS_Store
+promo/frames/
+promo/render.log
+promo/still-*.png
+promo/check-*.png
+*.xcuserstate
+opencode.json
