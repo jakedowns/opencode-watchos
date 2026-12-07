@@ -177,6 +177,18 @@ struct ContentView: View {
         .font(OCPhone.mono(10, weight: .regular))
         .foregroundStyle(OCPhone.dim)
         .lineLimit(1)
+      Toggle("Watch notifications", isOn: Binding(
+        get: { model.notificationsEnabled },
+        set: { model.setNotifications($0) }
+      ))
+      .font(.system(size: 14, weight: .medium))
+      .tint(OCPhone.accent)
+      .disabled(model.notificationsBusy)
+
+      if let error = model.notificationsError {
+        Text(error).font(.system(size: 12)).foregroundStyle(OCPhone.danger)
+      }
+
       Button(copiedPushToken ? "Copied" : "Copy token") {
         UIPasteboard.general.string = token
         copiedPushToken = true

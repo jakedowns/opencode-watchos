@@ -20,6 +20,9 @@ final class PhoneModel {
   var sentToWatchAt: Date?
   var watchEvents: [WatchEvent] = []
   var pushToken: String? = UserDefaults.standard.string(forKey: "watch.push.token")
+  var notificationsEnabled: Bool = UserDefaults.standard.object(forKey: "watch.push.enabled") as? Bool ?? true
+  var notificationsBusy = false
+  var notificationsError: String?
   var cadence: RefreshCadence = .current
 
   let sync = WatchSync()
@@ -71,6 +74,7 @@ final class PhoneModel {
     sync.activate()
     if config != nil {
       Task { await verify() }
+      Task { await loadNotificationsState() }
     }
   }
 
@@ -151,6 +155,34 @@ final class PhoneModel {
     guard let result = try? await SnapshotService.load(config: config) else { return nil }
     relayCache = (result.snapshot, Date())
     return try? JSONEncoder().encode(result.snapshot)
+  }
+
+  func setNotifications(_ enabled: Bool) {
+    guard !notificationsBusy else { return }
+    let previous = notificationsEnabled
+    notificationsEnabled = enabled
+    notificationsError = nil
+    notificationsBusy = true
+    Task {
+      do {
+        guard let config else { throw APIError.noAddress }
+        let actual = try await OpenCodeAPI(config: config).setWatchPush(enabled: enabled)
+        notificationsEnabled = actual
+        UserDefaults.standard.set(actual, forKey: "watch.push.enabled")
+      } catch {
+        notificationsEnabled = previous
+        notificationsError = "Couldn’t update notifications"
+      }
+      notificationsBusy = false
+    }
+  }
+
+  private func loadNotificationsState() async {
+    guard let config else { return }
+    if let enabled = try? await OpenCodeAPI(config: config).watchPushStatus() {
+      notificationsEnabled = enabled
+      UserDefaults.standard.set(enabled, forKey: "watch.push.enabled")
+    }
   }
 
   func setCadence(_ value: RefreshCadence) {

@@ -190,6 +190,32 @@ struct OpenCodeAPI: Sendable {
     return envelope.data
   }
 
+  // MARK: Push switch
+
+  func watchPushStatus() async throws -> Bool {
+    struct Reply: Decodable {
+      struct Output: Decodable { var enabled: Bool }
+      var output: Output
+    }
+    struct Empty: Encodable {}
+    struct Body: Encodable { var input: Empty }
+    let body = try JSONEncoder().encode(Body(input: Empty()))
+    let reply: Reply = try await decoded("/api/rpc/watch-push/getStatus", method: "POST", body: body, timeout: 10)
+    return reply.output.enabled
+  }
+
+  func setWatchPush(enabled: Bool) async throws -> Bool {
+    struct Input: Encodable { var enabled: Bool }
+    struct Body: Encodable { var input: Input }
+    struct Reply: Decodable {
+      struct Output: Decodable { var enabled: Bool }
+      var output: Output
+    }
+    let body = try JSONEncoder().encode(Body(input: Input(enabled: enabled)))
+    let reply: Reply = try await decoded("/api/rpc/watch-push/setEnabled", method: "POST", body: body, timeout: 10)
+    return reply.output.enabled
+  }
+
   func defaultDirectory() async -> String? {
     let location: DefaultLocation? = try? await decoded("/api/location")
     return location?.directory
