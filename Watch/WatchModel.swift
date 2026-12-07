@@ -27,6 +27,7 @@ final class WatchModel {
     var requests: Int
     var milliseconds: Int
     var date: Date
+    var viaPhone: Bool = false
   }
 
   private(set) var lastRefreshStat: RefreshStat?
@@ -186,101 +187,39 @@ final class WatchModel {
     if phase == .idle { phase = .loading }
     isRefreshing = true
     errorText = nil
-    let started = Date()
-    var requestCount = 2 // sessions + active
     defer { isRefreshing = false }
 
-    guard let resolved = await OpenCodeAPI.connect(config) else {
-      phase = .offline
-      errorText = "Couldn’t reach \(config.displayAddress)"
+    // The phone, when it can answer, is the low-power path: the Watch radio
+    // stays asleep and the phone does the server round trips. Direct cellular
+    // remains the fallback the moment the phone is unreachable.
+    if PhoneRelay.shared.isReachable, let relayed = await PhoneRelay.shared.snapshot() {
+      self.api = OpenCodeAPI(config: config)
+      apply(relayed, viaPhone: true)
       return
     }
 
-    if resolved.config.urls != config.urls {
-      persist(resolved.config)
-    }
-    let api = OpenCodeAPI(config: resolved.config)
-    self.api = api
-    info = resolved.info
-    WidgetBridge.saveConfig(resolved.config)
-
     do {
-      async let sessionsTask = api.sessions(limit: 24)
-      async let activeTask = api.active()
-      let sessions = try await sessionsTask
-      let active = (try? await activeTask) ?? []
-
-      let attention = await loadAttention(api: api, sessions: sessions)
-      var previews = self.previews
-      var stamps = self.previewStamps
-
-      requestCount += attention.requests
-      let previewCandidates = sessions
-        .filter { active.contains($0.id) || attention.needs(id: $0.id) }
-        .prefix(3)
-
-      for session in previewCandidates {
-        let stamp = session.time?.updated ?? 0
-        if stamps[session.id] == stamp, let cached = previews[session.id], !cached.isEmpty { continue }
-        guard let messages = try? await api.messages(sessionID: session.id, limit: 6) else { continue }
-        requestCount += 1
-        let preview = Self.preview(from: messages)
-        previews[session.id] = preview
-        stamps[session.id] = stamp
-      }
-
-      let previouslyWaiting = Set(snapshots.filter(\.needsYou).map(\.id))
-      snapshots = sessions.map { session in
-        let permissions = attention.permissions.filter { permission in
-          attention.root(for: permission.sessionID) == session.id
-        }
-        let forms = attention.forms.filter { form in
-          form.sessionID == "global" || attention.root(for: form.sessionID) == session.id
-        }
-        let state: RunState
-        if !permissions.isEmpty || !forms.isEmpty {
-          state = .needsYou
-        } else if active.contains(session.id) || session.isRunning {
-          state = .working
-        } else if session.outcome == "failed" {
-          state = .failed
-        } else if session.outcome == "interrupted" {
-          state = .interrupted
-        } else {
-          state = .idle
-        }
-        return SessionSnapshot(
-          session: session,
-          state: state,
-          preview: previews[session.id],
-          permissions: permissions,
-          forms: forms
-        )
-      }
-      .filter { $0.state != .idle || $0.session.updatedAt > Date().addingTimeInterval(-60 * 60 * 24 * 21) }
-      .prefix(18)
-      .map { $0 }
-      .sorted(by: Self.ordering)
-
-      saveCache()
-      self.previews = previews
-      self.previewStamps = stamps
-      #if DEBUG
-      if Demo.isOn { injectDemoRequests() }
-      #endif
-      let waiting = Set(snapshots.filter(\.needsYou).map(\.id))
-      if !waiting.subtracting(previouslyWaiting).isEmpty, phase == .ready {
-        WKInterfaceDevice.current().play(.notification)
-      }
-      phase = .ready
-      lastUpdated = Date()
-      lastRefreshStat = RefreshStat(
-        requests: requestCount,
-        milliseconds: Int(Date().timeIntervalSince(started) * 1000),
-        date: Date()
+      let result = try await SnapshotService.load(
+        config: config,
+        previews: previews,
+        previewStamps: previewStamps
       )
-      publishGlance()
-      if snapshots.isEmpty { errorText = nil }
+      if result.config.urls != config.urls {
+        persist(result.config)
+      }
+      self.api = OpenCodeAPI(config: result.config)
+      info = result.info
+      WidgetBridge.saveConfig(result.config)
+      previews = result.previews
+      previewStamps = result.previewStamps
+      apply(
+        result.snapshot,
+        stat: RefreshStat(
+          requests: result.requests,
+          milliseconds: result.elapsedMilliseconds,
+          date: result.snapshot.savedAt
+        )
+      )
     } catch APIError.unauthorized {
       phase = .offline
       errorText = "Token rejected. Pair again on your iPhone."
@@ -546,6 +485,32 @@ final class WatchModel {
       errorText = message
       lastFailure = Failure(id: form.id, message: message)
       record("form", message, detail: form.title)
+    }
+  }
+
+  private func apply(_ snapshot: WatchSnapshot, viaPhone: Bool = false, stat: RefreshStat? = nil) {
+    let previouslyWaiting = Set(snapshots.filter(\.needsYou).map(\.id))
+    snapshots = snapshot.snapshots
+    for item in snapshot.snapshots {
+      if let preview = item.preview { previews[item.id] = preview }
+      previewStamps[item.id] = item.session.time?.updated ?? 0
+    }
+    errorText = nil
+    saveCache()
+    publishGlance()
+    #if DEBUG
+    if Demo.isOn { injectDemoRequests() }
+    #endif
+    let waiting = Set(snapshots.filter(\.needsYou).map(\.id))
+    if !waiting.subtracting(previouslyWaiting).isEmpty, phase == .ready {
+      WKInterfaceDevice.current().play(.notification)
+    }
+    phase = .ready
+    lastUpdated = snapshot.savedAt
+    if let stat {
+      lastRefreshStat = stat
+    } else if viaPhone {
+      lastRefreshStat = RefreshStat(requests: 0, milliseconds: 0, date: snapshot.savedAt, viaPhone: true)
     }
   }
 

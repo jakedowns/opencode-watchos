@@ -280,7 +280,7 @@ struct ServerSheet: View {
             .font(OC.meta(9))
             .foregroundStyle(OC.dim)
           if let stat = model.lastRefreshStat {
-            Text("Last: \(stat.requests) req · \(stat.milliseconds) ms")
+            Text(stat.viaPhone ? "Last: via iPhone" : "Last: \(stat.requests) req · \(stat.milliseconds) ms")
               .font(OC.meta(9))
               .foregroundStyle(OC.dim)
           }

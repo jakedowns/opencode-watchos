@@ -22,6 +22,7 @@ final class PhoneModel {
   var cadence: RefreshCadence = .current
 
   let sync = WatchSync()
+  private var relayCache: (WatchSnapshot, Date)?
 
   init() {
     config = ServerStore.load()
@@ -49,6 +50,9 @@ final class PhoneModel {
     #endif
     sync.onEvents = { [weak self] events in
       self?.watchEvents = events
+    }
+    sync.snapshotProvider = { [weak self] in
+      await self?.relaySnapshotData()
     }
     sync.onChange = { [weak self] state in
       self?.watch = state
@@ -128,6 +132,18 @@ final class PhoneModel {
     info = nil
     status = .idle
     sentToWatchAt = nil
+  }
+
+  /// The Watch asks for this over WatchConnectivity. A short cache keeps a
+  /// 15s Watch cadence from turning into a full server read every time.
+  private func relaySnapshotData() async -> Data? {
+    guard let config else { return nil }
+    if let (cached, at) = relayCache, Date().timeIntervalSince(at) < 8 {
+      return try? JSONEncoder().encode(cached)
+    }
+    guard let result = try? await SnapshotService.load(config: config) else { return nil }
+    relayCache = (result.snapshot, Date())
+    return try? JSONEncoder().encode(result.snapshot)
   }
 
   func setCadence(_ value: RefreshCadence) {

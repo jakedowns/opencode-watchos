@@ -24,6 +24,7 @@ final class WatchSync: NSObject {
   private(set) var state = WatchState()
   var onChange: ((WatchState) -> Void)?
   var onEvents: (([WatchEvent]) -> Void)?
+  var snapshotProvider: (() async -> Data?)?
   private var pending: ServerConfig?
   private var session: WCSession? { WCSession.isSupported() ? .default : nil }
 
@@ -111,6 +112,29 @@ extension WatchSync: WCSessionDelegate {
     session.activate()
   }
 
+  nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+    let wantsSnapshot = message["request"] as? String == "snapshot"
+    let wantsConfig = message["request"] as? String == "config"
+    let log = message["watchLog"] as? Data
+    let reply = ReplyOnce(replyHandler)
+    Task { @MainActor in
+      if wantsConfig, let config = self.configured() {
+        self.deliver(config)
+      }
+      if wantsSnapshot {
+        if let data = await self.snapshotProvider?() {
+          reply.call(["snapshot": data])
+        } else {
+          reply.call(["error": "unavailable"])
+        }
+      } else {
+        reply.call(["ok": true])
+      }
+      if let log { self.receiveEvents(log) }
+      self.refresh()
+    }
+  }
+
   nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
     let wantsConfig = message["request"] as? String == "config"
     let log = message["watchLog"] as? Data
@@ -158,5 +182,27 @@ extension WatchSync: WCSessionDelegate {
           session.isReachable,
           let config = pending ?? configured() else { return }
     deliver(config)
+  }
+}
+
+
+private final class ReplyOnce: @unchecked Sendable {
+  private let lock = NSLock()
+  private var done = false
+  private let handler: ([String: Any]) -> Void
+
+  init(_ handler: @escaping ([String: Any]) -> Void) {
+    self.handler = handler
+  }
+
+  func call(_ reply: [String: Any]) {
+    lock.lock()
+    if done {
+      lock.unlock()
+      return
+    }
+    done = true
+    lock.unlock()
+    handler(reply)
   }
 }
