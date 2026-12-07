@@ -67,7 +67,6 @@ final class WatchModel {
       let seeded = ServerConfig(name: "Local", urls: [url], username: "opencode", token: token)
       if config?.urls.first != url || config?.token != token {
         ServerStore.save(seeded)
-        WidgetBridge.saveConfig(seeded)
         config = seeded
       }
     }
@@ -110,7 +109,6 @@ final class WatchModel {
   func reload() {
     let previous = config
     config = ServerStore.load()
-    if let config { WidgetBridge.saveConfig(config) }
     if config == nil {
       phase = .idle
       snapshots = []
@@ -155,7 +153,6 @@ final class WatchModel {
 
   func disconnect() {
     ServerStore.clear()
-    WidgetBridge.clearConfig()
     WidgetBridge.saveGlance(WatchGlance())
     WidgetCenter.shared.reloadAllTimelines()
     config = nil
@@ -209,7 +206,6 @@ final class WatchModel {
       }
       self.api = OpenCodeAPI(config: result.config)
       info = result.info
-      WidgetBridge.saveConfig(result.config)
       previews = result.previews
       previewStamps = result.previewStamps
       apply(
@@ -412,7 +408,6 @@ final class WatchModel {
 
   private func persist(_ config: ServerConfig) {
     ServerStore.save(config)
-    WidgetBridge.saveConfig(config)
     self.config = config
   }
 

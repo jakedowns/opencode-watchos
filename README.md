@@ -5,7 +5,9 @@ agents are doing, approve tools, answer questions and reply from your wrist.
 
 An iPhone companion app pairs once (QR scan or pasted link) and hands the server
 address and token to the Watch. After that the Watch talks to the OpenCode server
-directly — the phone is not in the request path.
+directly over LAN or cellular — and asks the iPhone for a snapshot when it is
+reachable, which keeps the Watch radio asleep. Direct access is always the
+fallback, so the Watch still works on its own away from the phone.
 
 Screenshots use the app’s built-in demo fixtures (`-OC_DEMO fixtures`), not a real
 server or session data.
@@ -17,7 +19,11 @@ server or session data.
 ## What it does
 
 - **Needs you** — pending permissions and questions surfaced first, with a tap to
-  allow once, always allow, or reject, and one-tap answers to question forms.
+  allow once, always allow, or reject, one-tap single answers, and checkbox
+  multi-select answers.
+- **Visible failures** — a failed approval, answer, reply or stop shows the
+  server’s message on the Watch, inline on the request and in the reply sheet,
+  and records it in a log you can review on the iPhone.
 - **Working** — sessions with a run in flight, plus the latest line the agent wrote.
 - **Recent** — the last few sessions, with a cleaned preview of the newest message.
 - **Reply** — dictation or scribble, with quick replies ("Continue", "Looks good",
@@ -28,8 +34,21 @@ server or session data.
 - **Complications** — a circular/rectangular/inline complication and Smart Stack
   widget show the needs-you count and the top request, and deep-link into that
   session.
-- **Direct connection** — the Watch polls the server every 25 seconds while open,
-  with pull-to-refresh and refresh on wrist raise.
+- **Transport-aware** — the Watch asks the iPhone for a snapshot when it is
+  reachable (low-power WatchConnectivity), and goes straight to the server over
+  cellular when it isn’t. The active cadence is 15, 25 or 30 seconds; idle backs
+  off to 60 and Low Power Mode to 120.
+- **Refresh setting** — change the active cadence on the iPhone’s REFRESH card or
+  in the Watch’s server sheet; the phone’s choice is sent to the Watch.
+
+## Battery, transport, and refresh
+
+The transport, cadence, preview and complication choices are documented in
+[docs/transport.md](docs/transport.md), including the APNs relay options. The
+short version: the Watch only fetches previews for working or waiting sessions
+(idle previews load when you open them), the complication reads a cached glance
+instead of using the network, and the server sheet shows the request count and
+duration of the last refresh so the savings are measurable.
 
 ## How pairing works
 
@@ -41,6 +60,7 @@ iPhone app: scan or paste ── GET /auth/connect/<code> ──▶ token
                                     WatchConnectivity applicationContext
                                                  ▼
 Watch app: stores URL + token in the Keychain, then talks to the server directly
+            (or asks the iPhone for a snapshot when it is reachable)
 ```
 
 The Watch has its own config screen too (**Set up manually**), which is useful for
@@ -108,10 +128,14 @@ opens one directly.
 | --- | --- |
 | `Shared/OpenCodeAPI.swift` | Minimal V2 REST client: info, sessions, messages, pending requests, replies, prompts, interrupt |
 | `Shared/Models.swift` | Wire models and the derived session snapshot |
+| `Shared/SnapshotService.swift` | Shared snapshot builder used by both the Watch and the iPhone relay |
+| `Shared/Cadence.swift` | Active refresh cadence (15/25/30s) |
+| `Shared/WatchEventLog.swift` | Small, non-secret failure log synced to the phone |
 | `Shared/ServerStore.swift` | Keychain token + defaults record |
 | `App/` | iPhone companion: QR scanner, paste/manual pairing, WatchConnectivity hand-off |
-| `Watch/` | watchOS app: root, home, session detail, new session, setup, request cards |
-| `WatchWidgets/` | WidgetKit complication + Smart Stack extension |
+| `Watch/` | watchOS app: root, home, session detail, new session, setup, request cards, phone relay |
+| `WatchWidgets/` | WidgetKit complication + Smart Stack extension (cache-only) |
+| `App/WatchLogView.swift` | iPhone review/share/clear for Watch failures |
 | `project.yml` | XcodeGen project (three targets; Watch app and widget are embedded in the iPhone app) |
 
 ### Endpoints used
@@ -140,12 +164,12 @@ directory's service graph on the server.
 The `OCWatchWidgets` extension ships accessory circular, rectangular, inline and
 corner families. Long-press the watch face → **Edit** → **Complications**, or find
 **OpenCode** in the Smart Stack. It is fed by a small glance record in the app
-group (`group.com.jakedowns.ocwatch`), refreshed by the Watch app after every poll
-and by the widget's own 15-minute timeline. Tapping it opens the session that needs
-you (or Home).
+group (`group.com.jakedowns.ocwatch`), written by the Watch app after every poll.
+The widget itself does no networking; the app calls `WidgetCenter` to reload the
+timeline. Tapping it opens the session that needs you (or Home).
 
-The extension uses the same pairing token to refresh itself; it stays inside the
-app group container on the Watch.
+The glance contains counts and titles only — no pairing token, prompt text or
+message body.
 
 ## Install on the paired iPhone and Watch
 
@@ -171,9 +195,12 @@ the Watch once the two are paired.
 
 ## Known limits (v1)
 
-- **No push.** The Watch refreshes while the app is open and the complication
-  refreshes on its timeline; a request raised while both are closed shows up the
-  next time either wakes. Wiring the notify relay to APNs is the next step.
+- **No push yet.** The Watch refreshes while the app is open and the complication
+  reflects the last glance; a request raised while both are closed shows up the
+  next time either wakes. [docs/transport.md](docs/transport.md) lays out the APNs
+  relay options.
+- **Phone relay is opportunistic.** It only runs while the iPhone app is reachable;
+  otherwise the Watch falls back to direct cellular.
 - **One server**, no multi-server switcher.
 - **Text input** is dictation/scribble through watchOS's own entry sheet.
 - Rich tool output, diffs and attachments are not rendered; the Watch shows the

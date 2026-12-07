@@ -26,7 +26,6 @@ struct WatchGlance: Codable, Equatable, Sendable {
 enum WidgetBridge {
   static let appGroup = "group.com.jakedowns.ocwatch"
   private static let glanceKey = "watch.glance"
-  private static let configKey = "watch.config"
 
   private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
 
@@ -43,17 +42,4 @@ enum WidgetBridge {
     return glance
   }
 
-  static func saveConfig(_ config: ServerConfig) {
-    guard let data = try? JSONEncoder().encode(config) else { return }
-    defaults?.set(data, forKey: configKey)
-  }
-
-  static func config() -> ServerConfig? {
-    guard let data = defaults?.data(forKey: configKey) else { return nil }
-    return try? JSONDecoder().decode(ServerConfig.self, from: data)
-  }
-
-  static func clearConfig() {
-    defaults?.removeObject(forKey: configKey)
-  }
 }

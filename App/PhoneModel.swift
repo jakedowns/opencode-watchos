@@ -40,12 +40,13 @@ final class PhoneModel {
     }
     #endif
     #if DEBUG
-    if config == nil,
-       let url = ProcessInfo.processInfo.environment["OC_DEV_URL"],
+    if let url = ProcessInfo.processInfo.environment["OC_DEV_URL"],
        let token = ProcessInfo.processInfo.environment["OC_DEV_TOKEN"] {
       let seeded = ServerConfig(name: "Local", urls: [url], token: token)
-      ServerStore.save(seeded)
-      config = seeded
+      if config?.urls.first != url || config?.token != token {
+        ServerStore.save(seeded)
+        config = seeded
+      }
     }
     #endif
     sync.onEvents = { [weak self] events in

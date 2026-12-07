@@ -20,11 +20,6 @@ struct GlanceEntry: TimelineEntry {
   }
 }
 
-private struct CompletionBox<T>: @unchecked Sendable {
-  let call: (T) -> Void
-  init(_ call: @escaping (T) -> Void) { self.call = call }
-}
-
 struct GlanceProvider: TimelineProvider {
   func placeholder(in context: Context) -> GlanceEntry {
     GlanceEntry(date: Date(), glance: WatchGlance(needsYou: 2, working: 1, topTitle: "Apple Watch client", topRequest: "bash npm run build"))
@@ -40,51 +35,6 @@ struct GlanceProvider: TimelineProvider {
     // and push will do the same once it lands.
     let entry = GlanceEntry(date: Date(), glance: WidgetBridge.glance())
     completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(15 * 60))))
-  }
-}
-
-enum GlanceLoader {
-  /// A deliberately light read: two directories at most, because each
-  /// location-scoped request boots that directory's service graph.
-  static func load(config: ServerConfig) async -> WatchGlance? {
-    guard let resolved = await OpenCodeAPI.connect(config) else { return nil }
-    let api = OpenCodeAPI(config: resolved.config)
-    guard let sessions = try? await api.sessions(limit: 12) else { return nil }
-    let active = (try? await api.active()) ?? []
-
-    var permissions: [PermissionRequest] = []
-    var forms: [FormRequest] = []
-    var seen: Set<String> = []
-    let directories = sessions
-      .compactMap { $0.location?.directory }
-      .filter { !$0.isEmpty && seen.insert($0).inserted }
-      .prefix(2)
-    for directory in directories {
-      permissions += (try? await api.permissions(directory: directory)) ?? []
-      forms += (try? await api.forms(directory: directory)) ?? []
-    }
-
-    func waiting(_ session: SessionSummary) -> Bool {
-      permissions.contains { $0.sessionID == session.id }
-        || forms.contains { $0.sessionID == session.id || $0.sessionID == "global" }
-    }
-
-    let needs = sessions.filter(waiting)
-    let working = sessions.filter { active.contains($0.id) || $0.isRunning }
-    let top = needs.first
-    let topRequest = top.flatMap { session in
-      permissions.first { $0.sessionID == session.id }?.summary
-        ?? forms.first { $0.sessionID == session.id || $0.sessionID == "global" }?.title
-    }
-
-    return WatchGlance(
-      needsYou: needs.count,
-      working: working.count,
-      topSessionID: top?.id,
-      topTitle: top?.title,
-      topRequest: topRequest,
-      updatedAt: Date()
-    )
   }
 }
 
