@@ -267,6 +267,25 @@ struct ServerSheet: View {
             Text("OpenCode \(version)").font(OC.meta(10)).foregroundStyle(OC.dim)
           }
         }
+        VStack(alignment: .leading, spacing: 5) {
+          Text("REFRESH").font(OC.meta(9)).tracking(1.2).foregroundStyle(OC.dim)
+          HStack(spacing: 6) {
+            ForEach(RefreshCadence.allCases) { cadence in
+              Button(cadence.label) { model.setCadence(cadence) }
+                .buttonStyle(.bordered)
+                .tint(model.cadence == cadence ? OC.accent : OC.surfaceHigh)
+            }
+          }
+          Text("While a run is active")
+            .font(OC.meta(9))
+            .foregroundStyle(OC.dim)
+          if let stat = model.lastRefreshStat {
+            Text("Last: \(stat.requests) req · \(stat.milliseconds) ms")
+              .font(OC.meta(9))
+              .foregroundStyle(OC.dim)
+          }
+        }
+
         Button {
           Task { await model.refresh(force: true) }
         } label: {

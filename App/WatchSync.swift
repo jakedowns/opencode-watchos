@@ -36,6 +36,15 @@ final class WatchSync: NSObject {
     refresh()
   }
 
+  func sendCadence(_ seconds: Int) {
+    guard let session, session.activationState == .activated else { return }
+    let payload: [String: Any] = ["cadence": seconds]
+    if session.isReachable {
+      session.sendMessage(payload, replyHandler: nil)
+    }
+    session.transferUserInfo(payload)
+  }
+
   func send(_ config: ServerConfig) {
     pending = config
     guard let session, session.activationState == .activated else { return }

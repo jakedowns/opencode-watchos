@@ -19,12 +19,14 @@ final class PhoneModel {
   var pairingError: String?
   var sentToWatchAt: Date?
   var watchEvents: [WatchEvent] = []
+  var cadence: RefreshCadence = .current
 
   let sync = WatchSync()
 
   init() {
     config = ServerStore.load()
     watchEvents = WatchEventLog.load()
+    cadence = .current
     #if DEBUG
     if watchEvents.isEmpty, ProcessInfo.processInfo.environment["OC_DEMO_LOG"] == "1" {
       watchEvents = [
@@ -126,6 +128,12 @@ final class PhoneModel {
     info = nil
     status = .idle
     sentToWatchAt = nil
+  }
+
+  func setCadence(_ value: RefreshCadence) {
+    cadence = value
+    RefreshCadence.save(value)
+    sync.sendCadence(value.rawValue)
   }
 
   func clearWatchLog() {

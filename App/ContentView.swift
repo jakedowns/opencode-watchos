@@ -16,6 +16,7 @@ struct ContentView: View {
           if model.isConfigured {
             serverCard
             watchCard
+            refreshCard
             if !model.watchEvents.isEmpty {
               watchLogCard
             }
@@ -156,6 +157,26 @@ struct ContentView: View {
           .buttonStyle(.bordered)
           .tint(OCPhone.accent)
       }
+    }
+    .phoneCard()
+  }
+
+  private var refreshCard: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("REFRESH").font(OCPhone.mono(11)).tracking(1.4).foregroundStyle(OCPhone.dim)
+      Text("How often the Watch checks while a run is active. An idle Watch backs off to a minute, and Low Power Mode to two.")
+        .font(.system(size: 13))
+        .foregroundStyle(OCPhone.weak)
+        .fixedSize(horizontal: false, vertical: true)
+      Picker("Active refresh", selection: Binding(
+        get: { model.cadence },
+        set: { model.setCadence($0) }
+      )) {
+        ForEach(RefreshCadence.allCases) { cadence in
+          Text(cadence.label).tag(cadence)
+        }
+      }
+      .pickerStyle(.segmented)
     }
     .phoneCard()
   }

@@ -22,7 +22,7 @@ struct RootView: View {
     }
     .tint(OC.accent)
     .preferredColorScheme(.dark)
-    .task(id: model.config?.urls.first) {
+    .task(id: "\(model.config?.urls.first ?? "")|\(model.cadence.rawValue)") {
       guard model.config != nil else { return }
       await model.refresh(force: true)
       #if DEBUG
@@ -34,7 +34,7 @@ struct RootView: View {
       }
       #endif
       while !Task.isCancelled {
-        try? await Task.sleep(for: .seconds(25))
+        try? await Task.sleep(for: .seconds(model.nextPollDelay))
         guard !Task.isCancelled else { return }
         await model.refresh()
       }
@@ -46,6 +46,9 @@ struct RootView: View {
     .onReceive(NotificationCenter.default.publisher(for: .openCodeConfigChanged)) { _ in
       model.reload()
       Task { await model.refresh(force: true) }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .openCodeCadenceChanged)) { _ in
+      model.reloadCadence()
     }
     .onOpenURL { url in
       guard url.scheme == "ocwatch" else { return }

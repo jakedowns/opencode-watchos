@@ -36,6 +36,12 @@ final class WatchConfigReceiver: NSObject {
     ServerStore.save(config)
     NotificationCenter.default.post(name: .openCodeConfigChanged, object: nil)
   }
+
+  private func adoptCadence(_ seconds: Int) {
+    guard let cadence = RefreshCadence(rawValue: seconds) else { return }
+    RefreshCadence.save(cadence)
+    NotificationCenter.default.post(name: .openCodeCadenceChanged, object: nil)
+  }
 }
 
 extension WatchConfigReceiver: WCSessionDelegate {
@@ -45,17 +51,29 @@ extension WatchConfigReceiver: WCSessionDelegate {
   }
 
   nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-    guard let data = applicationContext["config"] as? Data else { return }
-    Task { @MainActor in self.adopt(data) }
+    let data = applicationContext["config"] as? Data
+    let cadence = applicationContext["cadence"] as? Int
+    Task { @MainActor in
+      if let data { self.adopt(data) }
+      if let cadence { self.adoptCadence(cadence) }
+    }
   }
 
   nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-    guard let data = userInfo["config"] as? Data else { return }
-    Task { @MainActor in self.adopt(data) }
+    let data = userInfo["config"] as? Data
+    let cadence = userInfo["cadence"] as? Int
+    Task { @MainActor in
+      if let data { self.adopt(data) }
+      if let cadence { self.adoptCadence(cadence) }
+    }
   }
 
   nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-    guard let data = message["config"] as? Data else { return }
-    Task { @MainActor in self.adopt(data) }
+    let data = message["config"] as? Data
+    let cadence = message["cadence"] as? Int
+    Task { @MainActor in
+      if let data { self.adopt(data) }
+      if let cadence { self.adoptCadence(cadence) }
+    }
   }
 }

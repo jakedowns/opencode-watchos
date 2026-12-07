@@ -21,6 +21,15 @@ final class WatchModel {
   var errorText: String?
   var isRefreshing = false
   var actionInFlight: String?
+  var cadence: RefreshCadence = .current
+
+  struct RefreshStat: Sendable, Equatable {
+    var requests: Int
+    var milliseconds: Int
+    var date: Date
+  }
+
+  private(set) var lastRefreshStat: RefreshStat?
 
   struct Failure: Equatable {
     var id: String
@@ -32,6 +41,7 @@ final class WatchModel {
   private var api: OpenCodeAPI?
   private var previews: [String: String] = [:]
   private var previewStamps: [String: Double] = [:]
+  private var previewLoadedAt: [String: Date] = [:]
   /// Child session → root session. A subagent's permission or question arrives
   /// under the child's ID; the Watch only lists roots, so requests have to be
   /// resolved up their family before they can be attached.
@@ -69,6 +79,24 @@ final class WatchModel {
   var recentAll: [SessionSnapshot] { snapshots.filter { !$0.needsYou && $0.state != .working } }
   var recent: [SessionSnapshot] { recentAll.prefix(6).map { $0 } }
   var serverName: String { config?.displayName ?? "OpenCode" }
+
+  /// Active runs use the chosen cadence; an idle Watch backs off to at least a
+  /// minute, and Low Power Mode to two, so the radio is not woken for nothing.
+  var nextPollDelay: TimeInterval {
+    if ProcessInfo.processInfo.isLowPowerModeEnabled { return 120 }
+    let busy = snapshots.contains { $0.state == .working || $0.state == .needsYou }
+    let active = TimeInterval(cadence.rawValue)
+    return busy ? active : max(60, active * 2)
+  }
+
+  func setCadence(_ value: RefreshCadence) {
+    cadence = value
+    RefreshCadence.save(value)
+  }
+
+  func reloadCadence() {
+    cadence = .current
+  }
 
   /// Project folders from the sessions on screen, newest first.
   var recentDirectories: [String] {
@@ -158,6 +186,8 @@ final class WatchModel {
     if phase == .idle { phase = .loading }
     isRefreshing = true
     errorText = nil
+    let started = Date()
+    var requestCount = 2 // sessions + active
     defer { isRefreshing = false }
 
     guard let resolved = await OpenCodeAPI.connect(config) else {
@@ -184,14 +214,16 @@ final class WatchModel {
       var previews = self.previews
       var stamps = self.previewStamps
 
-      let interesting = sessions
-        .filter { active.contains($0.id) || attention.needs(id: $0.id) || $0.updatedAt > Date().addingTimeInterval(-86_400) }
-        .prefix(6)
+      requestCount += attention.requests
+      let previewCandidates = sessions
+        .filter { active.contains($0.id) || attention.needs(id: $0.id) }
+        .prefix(3)
 
-      for session in interesting {
+      for session in previewCandidates {
         let stamp = session.time?.updated ?? 0
         if stamps[session.id] == stamp, let cached = previews[session.id], !cached.isEmpty { continue }
         guard let messages = try? await api.messages(sessionID: session.id, limit: 6) else { continue }
+        requestCount += 1
         let preview = Self.preview(from: messages)
         previews[session.id] = preview
         stamps[session.id] = stamp
@@ -242,6 +274,11 @@ final class WatchModel {
       }
       phase = .ready
       lastUpdated = Date()
+      lastRefreshStat = RefreshStat(
+        requests: requestCount,
+        milliseconds: Int(Date().timeIntervalSince(started) * 1000),
+        date: Date()
+      )
       publishGlance()
       if snapshots.isEmpty { errorText = nil }
     } catch APIError.unauthorized {
@@ -284,6 +321,7 @@ final class WatchModel {
     var permissions: [PermissionRequest] = []
     var forms: [FormRequest] = []
     var directories: Set<String> = []
+    var requests: Int = 0
     var rootFor: [String: String] = [:]
 
     func root(for sessionID: String) -> String {
@@ -325,6 +363,7 @@ final class WatchModel {
     let roots = Set(sessions.map(\.id))
     let pendingIDs = Set(combined.permissions.map(\.sessionID) + combined.forms.map(\.sessionID))
       .filter { $0 != "global" }
+    combined.requests = combined.directories.count * 2 + pendingIDs.count
     for sessionID in pendingIDs {
       combined.rootFor[sessionID] = await resolveRoot(api: api, sessionID: sessionID, roots: roots)
     }
@@ -513,6 +552,21 @@ final class WatchModel {
   private func record(_ kind: String, _ message: String, detail: String?) {
     WatchEventLog.append(WatchEvent(kind: kind, message: message, detail: detail))
     WatchConfigReceiver.shared.sendEvents(WatchEventLog.load())
+  }
+
+  /// The home list only carries previews for active or waiting sessions. An
+  /// idle session's text is fetched when it is opened, not on every poll.
+  func loadPreview(for sessionID: String) async {
+    guard let api, phase == .ready else { return }
+    if let last = previewLoadedAt[sessionID], Date().timeIntervalSince(last) < 10 { return }
+    guard let index = snapshots.firstIndex(where: { $0.id == sessionID }) else { return }
+    guard let messages = try? await api.messages(sessionID: sessionID, limit: 6) else { return }
+    let preview = Self.preview(from: messages)
+    previewLoadedAt[sessionID] = Date()
+    previews[sessionID] = preview
+    var snapshot = snapshots[index]
+    snapshot.preview = preview
+    snapshots[index] = snapshot
   }
 
   func createSession(directory: String, text: String) async -> SessionSnapshot? {

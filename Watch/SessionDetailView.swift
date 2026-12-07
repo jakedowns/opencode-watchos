@@ -48,6 +48,7 @@ struct SessionDetailView: View {
     .navigationTitle("")
     .navigationBarTitleDisplayMode(.inline)
     .refreshable { await model.refresh(force: true) }
+    .task { await model.loadPreview(for: sessionID) }
     .sheet(isPresented: $showReply) {
       ReplySheet(model: model, snapshot: snapshot)
     }

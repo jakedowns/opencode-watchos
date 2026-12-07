@@ -35,18 +35,11 @@ struct GlanceProvider: TimelineProvider {
   }
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<GlanceEntry>) -> Void) {
-    // WidgetKit calls the completion on its own queue; the box is the one
-    // hand-off across the task boundary.
-    let box = CompletionBox(completion)
-    Task {
-      var glance = WidgetBridge.glance()
-      if let config = WidgetBridge.config(), let fresh = await GlanceLoader.load(config: config) {
-        glance = fresh
-        WidgetBridge.saveGlance(fresh)
-      }
-      let entry = GlanceEntry(date: Date(), glance: glance)
-      box.call(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(15 * 60))))
-    }
+    // Read the glance the Watch app wrote, then sleep. The complication must
+    // not wake the network on its own; the app reloads timelines after a poll,
+    // and push will do the same once it lands.
+    let entry = GlanceEntry(date: Date(), glance: WidgetBridge.glance())
+    completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(15 * 60))))
   }
 }
 
