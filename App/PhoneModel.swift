@@ -19,6 +19,7 @@ final class PhoneModel {
   var pairingError: String?
   var sentToWatchAt: Date?
   var watchEvents: [WatchEvent] = []
+  var pushToken: String? = UserDefaults.standard.string(forKey: "watch.push.token")
   var cadence: RefreshCadence = .current
 
   let sync = WatchSync()
@@ -52,14 +53,19 @@ final class PhoneModel {
     sync.onEvents = { [weak self] events in
       self?.watchEvents = events
     }
+    sync.onPushToken = { [weak self] token in
+      self?.pushToken = token
+      UserDefaults.standard.set(token, forKey: "watch.push.token")
+    }
     sync.snapshotProvider = { [weak self] in
       await self?.relaySnapshotData()
     }
     sync.onChange = { [weak self] state in
+      // Only project the connection state here. Sending from this callback
+      // recursed: send -> deliver -> refresh -> onChange -> send -> …
       self?.watch = state
-      if state.reachable, let config = self?.config {
-        self?.sync.send(config)
-        self?.sentToWatchAt = Date()
+      if let sentAt = state.lastContextAt {
+        self?.sentToWatchAt = sentAt
       }
     }
     sync.activate()

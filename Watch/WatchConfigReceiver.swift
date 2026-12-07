@@ -23,6 +23,20 @@ final class WatchConfigReceiver: NSObject {
 
   /// Hands the latest failure log to the phone. Queued when the phone is away
   /// and delivered the next time the Watch app is reachable.
+  /// Hands the Watch's APNs token to the iPhone. The token is not a secret,
+  /// but it is unique to this Watch and APNs environment.
+  func sendPushToken(_ token: String) {
+    guard let session, session.activationState == .activated else { return }
+    let payload: [String: Any] = [
+      "pushToken": token,
+      "pushTopic": Bundle.main.bundleIdentifier ?? "",
+    ]
+    if session.isReachable {
+      session.sendMessage(payload, replyHandler: nil)
+    }
+    session.transferUserInfo(payload)
+  }
+
   func sendEvents(_ events: [WatchEvent]) {
     guard let session, session.activationState == .activated,
           let data = try? JSONEncoder().encode(Array(events.prefix(50))) else { return }

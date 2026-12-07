@@ -4,6 +4,7 @@ struct RootView: View {
   @State private var model = WatchModel()
   @State private var path = NavigationPath()
   @State private var pendingSessionID: String?
+  @State private var resolvingSession = false
   @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
@@ -24,6 +25,8 @@ struct RootView: View {
     .preferredColorScheme(.dark)
     .task(id: "\(model.config?.urls.first ?? "")|\(model.cadence.rawValue)") {
       guard model.config != nil else { return }
+      PushRegistrar.shared?.resendToken()
+      PushRegistrar.shared?.requestIfNeeded()
       await model.refresh(force: true)
       #if DEBUG
       let demo = Demo.screen
@@ -60,12 +63,37 @@ struct RootView: View {
       }
     }
     .onChange(of: model.snapshots) { _, _ in openPendingSession() }
+    .onReceive(NotificationCenter.default.publisher(for: .openCodeSessionRequested)) { _ in
+      openRoutedSession()
+    }
+    .onAppear { openRoutedSession() }
+  }
+
+  private func openRoutedSession() {
+    guard let id = SessionRouter.shared.take() else { return }
+    pendingSessionID = id
+    openPendingSession()
   }
 
   private func openPendingSession() {
-    guard let id = pendingSessionID,
-          let snapshot = model.snapshots.first(where: { $0.id == id }) else { return }
-    pendingSessionID = nil
-    path.append(snapshot)
+    guard !resolvingSession, let id = pendingSessionID else { return }
+    if let snapshot = model.snapshots.first(where: { $0.id == id }) {
+      pendingSessionID = nil
+      path.append(snapshot)
+      return
+    }
+    resolvingSession = true
+    Task {
+      await model.refresh(force: true)
+      if let snapshot = model.snapshots.first(where: { $0.id == id }) {
+        pendingSessionID = nil
+        path.append(snapshot)
+      } else {
+        // The hook resolves subagents to their root; a truly unknown id just
+        // leaves the user on Home after one refresh.
+        pendingSessionID = nil
+      }
+      resolvingSession = false
+    }
   }
 }

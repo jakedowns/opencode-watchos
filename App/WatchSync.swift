@@ -24,6 +24,7 @@ final class WatchSync: NSObject {
   private(set) var state = WatchState()
   var onChange: ((WatchState) -> Void)?
   var onEvents: (([WatchEvent]) -> Void)?
+  var onPushToken: ((String) -> Void)?
   var snapshotProvider: (() async -> Data?)?
   private var pending: ServerConfig?
   private var session: WCSession? { WCSession.isSupported() ? .default : nil }
@@ -136,6 +137,7 @@ extension WatchSync: WCSessionDelegate {
   }
 
   nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+    let pushToken = message["pushToken"] as? String
     let wantsConfig = message["request"] as? String == "config"
     let log = message["watchLog"] as? Data
     Task { @MainActor in
@@ -143,18 +145,27 @@ extension WatchSync: WCSessionDelegate {
         self.deliver(config)
       }
       if let log { self.receiveEvents(log) }
+      if let pushToken { self.onPushToken?(pushToken) }
       self.refresh()
     }
   }
 
   nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-    guard let data = userInfo["watchLog"] as? Data else { return }
-    Task { @MainActor in self.receiveEvents(data) }
+    let data = userInfo["watchLog"] as? Data
+    let pushToken = userInfo["pushToken"] as? String
+    Task { @MainActor in
+      if let data { self.receiveEvents(data) }
+      if let pushToken { self.onPushToken?(pushToken) }
+    }
   }
 
   nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-    guard let data = applicationContext["watchLog"] as? Data else { return }
-    Task { @MainActor in self.receiveEvents(data) }
+    let data = applicationContext["watchLog"] as? Data
+    let pushToken = applicationContext["pushToken"] as? String
+    Task { @MainActor in
+      if let data { self.receiveEvents(data) }
+      if let pushToken { self.onPushToken?(pushToken) }
+    }
   }
 
   @MainActor

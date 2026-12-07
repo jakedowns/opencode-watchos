@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 
 struct ContentView: View {
@@ -6,6 +7,7 @@ struct ContentView: View {
   @State private var showScan = false
   @State private var showManual = false
   @State private var showLog = false
+  @State private var copiedPushToken = false
 
   var body: some View {
     ZStack {
@@ -17,6 +19,9 @@ struct ContentView: View {
             serverCard
             watchCard
             refreshCard
+            if let token = model.pushToken {
+              pushCard(token)
+            }
             if !model.watchEvents.isEmpty {
               watchLogCard
             }
@@ -157,6 +162,28 @@ struct ContentView: View {
           .buttonStyle(.bordered)
           .tint(OCPhone.accent)
       }
+    }
+    .phoneCard()
+  }
+
+  private func pushCard(_ token: String) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("WATCH PUSH").font(OCPhone.mono(11)).tracking(1.4).foregroundStyle(OCPhone.dim)
+      Text("Notifications are on. Copy this Watch token into ~/.config/opencode/watch-push.json on the Mac.")
+        .font(.system(size: 13))
+        .foregroundStyle(OCPhone.weak)
+        .fixedSize(horizontal: false, vertical: true)
+      Text(token)
+        .font(OCPhone.mono(10, weight: .regular))
+        .foregroundStyle(OCPhone.dim)
+        .lineLimit(1)
+      Button(copiedPushToken ? "Copied" : "Copy token") {
+        UIPasteboard.general.string = token
+        copiedPushToken = true
+      }
+      .font(.system(size: 13, weight: .medium))
+      .buttonStyle(.bordered)
+      .tint(OCPhone.accent)
     }
     .phoneCard()
   }

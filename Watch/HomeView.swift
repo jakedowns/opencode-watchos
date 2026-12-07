@@ -287,6 +287,26 @@ struct ServerSheet: View {
           }
         }
 
+        if let push = PushRegistrar.shared {
+          VStack(alignment: .leading, spacing: 5) {
+            Text("NOTIFICATIONS").font(OC.meta(9)).tracking(1.2).foregroundStyle(OC.dim)
+            Text(push.statusText)
+              .font(OC.meta(10))
+              .foregroundStyle(push.token == nil ? OC.weak : OC.ok)
+              .fixedSize(horizontal: false, vertical: true)
+            if push.token == nil {
+              Button("Enable notifications") {
+                Task { await push.enable() }
+              }
+              .font(OC.meta(10))
+              .buttonStyle(.bordered)
+              .tint(OC.accent)
+            } else {
+              Text("Token sent to iPhone").font(OC.meta(9)).foregroundStyle(OC.dim)
+            }
+          }
+        }
+
         Button {
           Task { await model.refresh(force: true) }
         } label: {
