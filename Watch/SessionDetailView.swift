@@ -31,9 +31,12 @@ struct SessionDetailView: View {
         if !snapshot.permissions.isEmpty || !snapshot.forms.isEmpty {
           requests
         }
+        if let userPreview = snapshot.userPreview, !userPreview.isEmpty {
+          messageCard("YOU", userPreview)
+        }
         if let preview = snapshot.preview, !preview.isEmpty {
-          latest(preview)
-        } else if snapshot.permissions.isEmpty && snapshot.forms.isEmpty {
+          messageCard("AGENT", preview)
+        } else if snapshot.permissions.isEmpty && snapshot.forms.isEmpty && snapshot.userPreview == nil {
           Text("Waiting for the first message.")
             .font(OC.body(12))
             .foregroundStyle(OC.weak)
@@ -117,16 +120,17 @@ struct SessionDetailView: View {
     }
   }
 
-  private func latest(_ text: String) -> some View {
+  private func messageCard(_ label: String, _ text: String) -> some View {
     VStack(alignment: .leading, spacing: 5) {
-      Text("LATEST")
+      Text(label)
         .font(OC.meta(9))
         .tracking(1.3)
-        .foregroundStyle(OC.dim)
+        .foregroundStyle(label == "YOU" ? OC.weak : OC.dim)
       Text(text)
         .font(OC.body(12))
         .foregroundStyle(OC.text.opacity(0.92))
         .lineSpacing(1.5)
+        .lineLimit(8)
         .fixedSize(horizontal: false, vertical: true)
     }
     .ocCard()

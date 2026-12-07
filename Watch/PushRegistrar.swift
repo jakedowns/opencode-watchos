@@ -79,7 +79,10 @@ final class PushRegistrar: NSObject, WKApplicationDelegate, UNUserNotificationCe
     let userInfo = response.notification.request.content.userInfo
     let sessionID = (userInfo["sessionID"] as? String) ?? (userInfo["sessionId"] as? String)
     if let sessionID {
-      Task { @MainActor in SessionRouter.shared.route(sessionID) }
+      Task { @MainActor in
+        await HapticPattern.openCode()
+        SessionRouter.shared.route(sessionID)
+      }
     }
     completionHandler()
   }

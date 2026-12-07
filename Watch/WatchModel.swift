@@ -41,6 +41,7 @@ final class WatchModel {
 
   private var api: OpenCodeAPI?
   private var previews: [String: String] = [:]
+  private var userPreviews: [String: String] = [:]
   private var previewStamps: [String: Double] = [:]
   private var previewLoadedAt: [String: Date] = [:]
   /// Child session → root session. A subagent's permission or question arrives
@@ -115,6 +116,7 @@ final class WatchModel {
       info = nil
       api = nil
       previews = [:]
+      userPreviews = [:]
       previewStamps = [:]
       rootCache = [:]
       lastUpdated = nil
@@ -162,6 +164,7 @@ final class WatchModel {
     phase = .idle
     lastUpdated = nil
     previews = [:]
+    userPreviews = [:]
     previewStamps = [:]
     rootCache = [:]
     UserDefaults.standard.removeObject(forKey: Self.cacheKey)
@@ -199,6 +202,7 @@ final class WatchModel {
       let result = try await SnapshotService.load(
         config: config,
         previews: previews,
+        userPreviews: userPreviews,
         previewStamps: previewStamps
       )
       if result.config.urls != config.urls {
@@ -207,6 +211,7 @@ final class WatchModel {
       self.api = OpenCodeAPI(config: result.config)
       info = result.info
       previews = result.previews
+      userPreviews = result.userPreviews
       previewStamps = result.previewStamps
       apply(
         result.snapshot,
@@ -385,6 +390,9 @@ final class WatchModel {
     previews = Dictionary(uniqueKeysWithValues: snapshots.compactMap { snapshot in
       snapshot.preview.map { (snapshot.id, $0) }
     })
+    userPreviews = Dictionary(uniqueKeysWithValues: snapshots.compactMap { snapshot in
+      snapshot.userPreview.map { (snapshot.id, $0) }
+    })
     previewStamps = Dictionary(uniqueKeysWithValues: snapshots.map { snapshot in
       (snapshot.id, snapshot.session.time?.updated ?? 0)
     })
@@ -488,6 +496,7 @@ final class WatchModel {
     snapshots = snapshot.snapshots
     for item in snapshot.snapshots {
       if let preview = item.preview { previews[item.id] = preview }
+      if let userPreview = item.userPreview { userPreviews[item.id] = userPreview }
       previewStamps[item.id] = item.session.time?.updated ?? 0
     }
     errorText = nil
@@ -520,12 +529,15 @@ final class WatchModel {
     guard let api, phase == .ready else { return }
     if let last = previewLoadedAt[sessionID], Date().timeIntervalSince(last) < 10 { return }
     guard let index = snapshots.firstIndex(where: { $0.id == sessionID }) else { return }
-    guard let messages = try? await api.messages(sessionID: sessionID, limit: 6) else { return }
-    let preview = Self.preview(from: messages)
+    guard let messages = try? await api.messages(sessionID: sessionID, limit: 10) else { return }
+    let preview = SnapshotService.preview(from: messages)
+    let userPreview = SnapshotService.userPreview(from: messages)
     previewLoadedAt[sessionID] = Date()
     previews[sessionID] = preview
+    userPreviews[sessionID] = userPreview
     var snapshot = snapshots[index]
     snapshot.preview = preview
+    snapshot.userPreview = userPreview.isEmpty ? nil : userPreview
     snapshots[index] = snapshot
   }
 

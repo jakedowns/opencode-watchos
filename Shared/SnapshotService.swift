@@ -11,6 +11,7 @@ struct SnapshotResult: Sendable {
   var info: ServerInfo
   var snapshot: WatchSnapshot
   var previews: [String: String]
+  var userPreviews: [String: String]
   var previewStamps: [String: Double]
   var requests: Int
   var elapsedMilliseconds: Int
@@ -22,6 +23,7 @@ enum SnapshotService {
   static func load(
     config: ServerConfig,
     previews previousPreviews: [String: String] = [:],
+    userPreviews previousUserPreviews: [String: String] = [:],
     previewStamps previousStamps: [String: Double] = [:],
     previewLimit: Int = 3,
     sessionLimit: Int = 24
@@ -40,6 +42,7 @@ enum SnapshotService {
     requests += attention.requests
 
     var previews = previousPreviews
+    var userPreviews = previousUserPreviews
     var stamps = previousStamps
     let candidates = sessions
       .filter { active.contains($0.id) || attention.needs(id: $0.id) }
@@ -47,9 +50,10 @@ enum SnapshotService {
     for session in candidates {
       let stamp = session.time?.updated ?? 0
       if stamps[session.id] == stamp, let cached = previews[session.id], !cached.isEmpty { continue }
-      guard let messages = try? await api.messages(sessionID: session.id, limit: 6) else { continue }
+      guard let messages = try? await api.messages(sessionID: session.id, limit: 10) else { continue }
       requests += 1
       previews[session.id] = preview(from: messages)
+      userPreviews[session.id] = userPreview(from: messages)
       stamps[session.id] = stamp
     }
 
@@ -76,6 +80,7 @@ enum SnapshotService {
         session: session,
         state: state,
         preview: previews[session.id],
+        userPreview: userPreviews[session.id]?.isEmpty == false ? userPreviews[session.id] : nil,
         permissions: permissions,
         forms: forms
       )
@@ -91,6 +96,7 @@ enum SnapshotService {
       info: resolved.info,
       snapshot: WatchSnapshot(snapshots: Array(snapshots), savedAt: now),
       previews: previews,
+      userPreviews: userPreviews,
       previewStamps: stamps,
       requests: requests,
       elapsedMilliseconds: Int(now.timeIntervalSince(started) * 1000)
@@ -195,6 +201,14 @@ enum SnapshotService {
   }
 
   /// Markdown decoration and page blocks read as noise on a watch row.
+  static func userPreview(from messages: [TranscriptMessage]) -> String {
+    for message in messages where message.type == "user" {
+      let text = clean(message.plainText)
+      if !text.isEmpty { return text }
+    }
+    return ""
+  }
+
   static func clean(_ text: String) -> String {
     var text = text
     text = text.replacingOccurrences(of: #"<page>[\s\S]*?</page>"#, with: "", options: .regularExpression)

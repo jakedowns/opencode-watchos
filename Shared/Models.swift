@@ -231,6 +231,7 @@ struct SessionSnapshot: Codable, Identifiable, Sendable, Hashable {
   var session: SessionSummary
   var state: RunState
   var preview: String?
+  var userPreview: String? = nil
   var permissions: [PermissionRequest] = []
   var forms: [FormRequest] = []
 

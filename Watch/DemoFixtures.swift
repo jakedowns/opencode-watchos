@@ -54,6 +54,7 @@ enum DemoFixtures {
         session: auth,
         state: .needsYou,
         preview: "Moved the session lookup into middleware. Two tests still fail on clock skew.",
+        userPreview: "Move the session lookup into middleware and keep the API contract unchanged.",
         permissions: [
           PermissionRequest(
             id: "per_demo_auth", sessionID: auth.id, action: "bash",
@@ -65,6 +66,7 @@ enum DemoFixtures {
         session: billing,
         state: .needsYou,
         preview: "The invoice endpoint is wired up. Pick an environment and I’ll deploy it.",
+        userPreview: "Wire up the invoice endpoint and deploy it once the tests pass.",
         forms: [
           FormRequest(
             id: "frm_demo_billing", sessionID: billing.id, title: "Deploy",
@@ -85,12 +87,14 @@ enum DemoFixtures {
       SessionSnapshot(
         session: onboarding,
         state: .working,
-        preview: "Rewriting the empty state and the first-run checklist."
+        preview: "Rewriting the empty state and the first-run checklist.",
+        userPreview: "Make the first-run copy warmer and simplify the empty state."
       ),
       SessionSnapshot(
         session: checkout,
         state: .idle,
-        preview: "Pinned the clock in the test harness; the suite is green again."
+        preview: "Pinned the clock in the test harness; the suite is green again.",
+        userPreview: "The checkout test is flaky on CI again — can you pin the clock?"
       ),
     ]
   }
