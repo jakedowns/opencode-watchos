@@ -261,6 +261,10 @@ struct ContentView: View {
         .font(.system(size: 12))
         .foregroundStyle(OCPhone.dim)
         .fixedSize(horizontal: false, vertical: true)
+      Text("OpenCode \(AppBuild.display)")
+        .font(OCPhone.mono(10, weight: .regular))
+        .foregroundStyle(OCPhone.dim)
+        .padding(.top, 4)
     }
   }
 

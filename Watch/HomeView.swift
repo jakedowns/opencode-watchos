@@ -266,6 +266,7 @@ struct ServerSheet: View {
           if let version = model.info?.version {
             Text("OpenCode \(version)").font(OC.meta(10)).foregroundStyle(OC.dim)
           }
+          Text("App \(AppBuild.display)").font(OC.meta(10)).foregroundStyle(OC.dim)
         }
         VStack(alignment: .leading, spacing: 5) {
           Text("REFRESH").font(OC.meta(9)).tracking(1.2).foregroundStyle(OC.dim)
