@@ -18,11 +18,24 @@ final class PhoneModel {
   var pairing = false
   var pairingError: String?
   var sentToWatchAt: Date?
+  var watchEvents: [WatchEvent] = []
 
   let sync = WatchSync()
 
   init() {
     config = ServerStore.load()
+    watchEvents = WatchEventLog.load()
+    #if DEBUG
+    if watchEvents.isEmpty, ProcessInfo.processInfo.environment["OC_DEMO_LOG"] == "1" {
+      watchEvents = [
+        WatchEvent(
+          kind: "form",
+          message: "Expected string array for form field: q0",
+          detail: "Upgrade billing API"
+        )
+      ]
+    }
+    #endif
     #if DEBUG
     if config == nil,
        let url = ProcessInfo.processInfo.environment["OC_DEV_URL"],
@@ -32,6 +45,9 @@ final class PhoneModel {
       config = seeded
     }
     #endif
+    sync.onEvents = { [weak self] events in
+      self?.watchEvents = events
+    }
     sync.onChange = { [weak self] state in
       self?.watch = state
       if state.reachable, let config = self?.config {
@@ -110,6 +126,11 @@ final class PhoneModel {
     info = nil
     status = .idle
     sentToWatchAt = nil
+  }
+
+  func clearWatchLog() {
+    WatchEventLog.clear()
+    watchEvents = []
   }
 
   func resendToWatch() {

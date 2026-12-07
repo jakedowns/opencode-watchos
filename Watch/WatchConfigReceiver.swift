@@ -21,6 +21,16 @@ final class WatchConfigReceiver: NSObject {
     session.sendMessage(["request": "config"], replyHandler: nil)
   }
 
+  /// Hands the latest failure log to the phone. Queued when the phone is away
+  /// and delivered the next time the Watch app is reachable.
+  func sendEvents(_ events: [WatchEvent]) {
+    guard let session, session.activationState == .activated,
+          let data = try? JSONEncoder().encode(Array(events.prefix(50))) else { return }
+    let payload: [String: Any] = ["watchLog": data]
+    try? session.updateApplicationContext(payload)
+    session.transferUserInfo(payload)
+  }
+
   private func adopt(_ data: Data) {
     guard let config = try? JSONDecoder().decode(ServerConfig.self, from: data) else { return }
     ServerStore.save(config)
@@ -29,7 +39,10 @@ final class WatchConfigReceiver: NSObject {
 }
 
 extension WatchConfigReceiver: WCSessionDelegate {
-  nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {}
+  nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
+    guard activationState == .activated else { return }
+    Task { @MainActor in self.sendEvents(WatchEventLog.load()) }
+  }
 
   nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
     guard let data = applicationContext["config"] as? Data else { return }

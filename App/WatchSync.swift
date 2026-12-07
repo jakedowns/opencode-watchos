@@ -23,6 +23,7 @@ struct WatchState: Equatable, Sendable {
 final class WatchSync: NSObject {
   private(set) var state = WatchState()
   var onChange: ((WatchState) -> Void)?
+  var onEvents: (([WatchEvent]) -> Void)?
   private var pending: ServerConfig?
   private var session: WCSession? { WCSession.isSupported() ? .default : nil }
 
@@ -103,12 +104,35 @@ extension WatchSync: WCSessionDelegate {
 
   nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
     let wantsConfig = message["request"] as? String == "config"
+    let log = message["watchLog"] as? Data
     Task { @MainActor in
       if wantsConfig, let config = self.configured() {
         self.deliver(config)
       }
+      if let log { self.receiveEvents(log) }
       self.refresh()
     }
+  }
+
+  nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+    guard let data = userInfo["watchLog"] as? Data else { return }
+    Task { @MainActor in self.receiveEvents(data) }
+  }
+
+  nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+    guard let data = applicationContext["watchLog"] as? Data else { return }
+    Task { @MainActor in self.receiveEvents(data) }
+  }
+
+  @MainActor
+  private func receiveEvents(_ data: Data) {
+    guard let incoming = try? JSONDecoder().decode([WatchEvent].self, from: data) else { return }
+    var merged = WatchEventLog.load()
+    let known = Set(merged.map(\.id))
+    merged = (incoming.filter { !known.contains($0.id) } + merged)
+      .sorted { $0.date > $1.date }
+    WatchEventLog.save(merged)
+    onEvents?(Array(merged.prefix(50)))
   }
 
   @MainActor

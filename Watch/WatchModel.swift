@@ -22,6 +22,13 @@ final class WatchModel {
   var isRefreshing = false
   var actionInFlight: String?
 
+  struct Failure: Equatable {
+    var id: String
+    var message: String
+  }
+
+  private(set) var lastFailure: Failure?
+
   private var api: OpenCodeAPI?
   private var previews: [String: String] = [:]
   private var previewStamps: [String: Double] = [:]
@@ -459,10 +466,22 @@ final class WatchModel {
     do {
       try await api.reply(permission: permission, decision: decision)
       WKInterfaceDevice.current().play(.success)
+      lastFailure = nil
+      errorText = nil
+      await refresh(force: true)
+    } catch let APIError.conflict(message) {
+      // A repeat of a tap that already landed is not a failure.
+      WKInterfaceDevice.current().play(.success)
+      errorText = message
+      lastFailure = nil
+      record("permission", "Already settled", detail: permission.summary)
       await refresh(force: true)
     } catch {
       WKInterfaceDevice.current().play(.failure)
-      errorText = (error as? LocalizedError)?.errorDescription ?? "Couldn’t send that answer"
+      let message = (error as? LocalizedError)?.errorDescription ?? "Couldn’t send that answer"
+      errorText = message
+      lastFailure = Failure(id: permission.id, message: message)
+      record("permission", message, detail: permission.summary)
     }
   }
 
@@ -473,11 +492,27 @@ final class WatchModel {
     do {
       try await api.answer(form: form, answers: answers, directory: directory)
       WKInterfaceDevice.current().play(.success)
+      lastFailure = nil
+      errorText = nil
+      await refresh(force: true)
+    } catch let APIError.conflict(message) {
+      WKInterfaceDevice.current().play(.success)
+      errorText = message
+      lastFailure = nil
+      record("form", "Already settled", detail: form.title)
       await refresh(force: true)
     } catch {
       WKInterfaceDevice.current().play(.failure)
-      errorText = (error as? LocalizedError)?.errorDescription ?? "Couldn’t send that answer"
+      let message = (error as? LocalizedError)?.errorDescription ?? "Couldn’t send that answer"
+      errorText = message
+      lastFailure = Failure(id: form.id, message: message)
+      record("form", message, detail: form.title)
     }
+  }
+
+  private func record(_ kind: String, _ message: String, detail: String?) {
+    WatchEventLog.append(WatchEvent(kind: kind, message: message, detail: detail))
+    WatchConfigReceiver.shared.sendEvents(WatchEventLog.load())
   }
 
   func createSession(directory: String, text: String) async -> SessionSnapshot? {
@@ -528,7 +563,10 @@ final class WatchModel {
       return true
     } catch {
       WKInterfaceDevice.current().play(.failure)
-      errorText = "Couldn’t send that message"
+      let message = (error as? LocalizedError)?.errorDescription ?? "Couldn’t send that message"
+      errorText = message
+      lastFailure = Failure(id: session.id, message: message)
+      record("prompt", message, detail: session.title)
       return false
     }
   }

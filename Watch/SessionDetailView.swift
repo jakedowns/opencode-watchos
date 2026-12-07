@@ -22,6 +22,12 @@ struct SessionDetailView: View {
           }
           .foregroundStyle(OC.danger)
         }
+        if let error = model.errorText, model.phase != .offline {
+          Text(error)
+            .font(OC.meta(10))
+            .foregroundStyle(OC.danger)
+            .fixedSize(horizontal: false, vertical: true)
+        }
         if !snapshot.permissions.isEmpty || !snapshot.forms.isEmpty {
           requests
         }
@@ -157,6 +163,13 @@ struct PermissionCard: View {
           .lineLimit(expanded ? 8 : 2)
       }
 
+      if let failure = model.lastFailure, failure.id == permission.id {
+        Text(failure.message)
+          .font(OC.meta(10))
+          .foregroundStyle(OC.danger)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+
       if working {
         HStack(spacing: 5) {
           ProgressView().controlSize(.mini)
@@ -192,11 +205,24 @@ struct FormCard: View {
   let form: FormRequest
   let directory: String
   @State private var answers: [String: String] = [:]
+  @State private var multi: [String: Set<String>] = [:]
 
   private var fields: [FormField] { form.fields ?? [] }
   private var working: Bool { model.actionInFlight == form.id }
+
+  /// One string field with options is a single-answer question: tapping an
+  /// option answers it. Everything else (multiselect, boolean, free text,
+  /// several fields) collects answers and submits once.
   private var singleChoice: FormField? {
-    fields.count == 1 && fields[0].choiceOptions?.isEmpty == false ? fields[0] : nil
+    guard fields.count == 1,
+          fields[0].type == "string",
+          let options = fields[0].choiceOptions, !options.isEmpty else { return nil }
+    return fields[0]
+  }
+
+  private var question: String {
+    if fields.count == 1, let field = fields.first { return questionText(field) }
+    return form.title
   }
 
   var body: some View {
@@ -208,36 +234,23 @@ struct FormCard: View {
       }
       .foregroundStyle(OC.accent)
 
-      if let field = singleChoice {
-        Text(questionText(field))
-          .font(OC.title(13))
-          .foregroundStyle(OC.text)
-          .fixedSize(horizontal: false, vertical: true)
-      } else {
-        Text(form.title)
-          .font(OC.title(13))
-          .foregroundStyle(OC.text)
-          .fixedSize(horizontal: false, vertical: true)
-      }
+      Text(question)
+        .font(OC.title(13))
+        .foregroundStyle(OC.text)
+        .fixedSize(horizontal: false, vertical: true)
 
       if let field = singleChoice, let options = field.choiceOptions {
         ForEach(options.prefix(5)) { option in
           Button {
             submit(field: field, value: option.value)
           } label: {
-            VStack(alignment: .leading, spacing: 1) {
-              Text(option.label).font(OC.meta(12))
-              if let description = option.description, !description.isEmpty {
-                Text(description).font(OC.body(10)).foregroundStyle(OC.weak).lineLimit(1)
-              }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            optionLabel(option, checkmark: false)
           }
           .buttonStyle(.bordered)
           .disabled(working)
         }
       } else {
-        ForEach(fields.prefix(3)) { field in
+        ForEach(fields.prefix(4)) { field in
           fieldView(field)
         }
         Button {
@@ -255,6 +268,13 @@ struct FormCard: View {
         .disabled(working || !isComplete)
       }
 
+      if let failure = model.lastFailure, failure.id == form.id {
+        Text(failure.message)
+          .font(OC.meta(10))
+          .foregroundStyle(OC.danger)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+
       if working && singleChoice != nil {
         HStack(spacing: 5) {
           ProgressView().controlSize(.mini)
@@ -267,10 +287,24 @@ struct FormCard: View {
 
   @ViewBuilder
   private func fieldView(_ field: FormField) -> some View {
-    if let options = field.choiceOptions {
+    if field.type == "multiselect", let options = field.choiceOptions {
       VStack(alignment: .leading, spacing: 4) {
-        if let title = field.title { Text(title).font(OC.meta(10)).foregroundStyle(OC.weak) }
-        ForEach(options.prefix(4)) { option in
+        fieldHeading(field)
+        ForEach(options.prefix(5)) { option in
+          Button {
+            toggle(field.key, option.value)
+          } label: {
+            optionLabel(option, checkmark: true, selected: isSelected(field.key, option.value))
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(isSelected(field.key, option.value) ? OC.accent : OC.text)
+          .disabled(working)
+        }
+      }
+    } else if let options = field.choiceOptions {
+      VStack(alignment: .leading, spacing: 4) {
+        fieldHeading(field)
+        ForEach(options.prefix(5)) { option in
           Button {
             answers[field.key] = option.value
           } label: {
@@ -283,11 +317,12 @@ struct FormCard: View {
           }
           .buttonStyle(.plain)
           .foregroundStyle(answers[field.key] == option.value ? OC.accent : OC.text)
+          .disabled(working)
         }
       }
     } else if field.type == "boolean" {
       VStack(alignment: .leading, spacing: 4) {
-        if let title = field.title { Text(title).font(OC.meta(10)).foregroundStyle(OC.weak) }
+        fieldHeading(field)
         HStack(spacing: 6) {
           Button("Yes") { answers[field.key] = "true" }
             .buttonStyle(.bordered)
@@ -312,6 +347,40 @@ struct FormCard: View {
     }
   }
 
+  @ViewBuilder
+  private func fieldHeading(_ field: FormField) -> some View {
+    if let title = field.title, !title.isEmpty {
+      Text(title).font(OC.meta(10)).foregroundStyle(OC.weak)
+    }
+  }
+
+  private func optionLabel(_ option: FormOption, checkmark: Bool, selected: Bool = false) -> some View {
+    HStack(alignment: .top, spacing: 5) {
+      if checkmark {
+        Image(systemName: selected ? "checkmark.square.fill" : "square")
+          .font(.system(size: 10))
+      }
+      VStack(alignment: .leading, spacing: 1) {
+        Text(option.label).font(OC.meta(12))
+        if let description = option.description, !description.isEmpty {
+          Text(description).font(OC.body(10)).foregroundStyle(OC.weak).lineLimit(1)
+        }
+      }
+      Spacer(minLength: 0)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func isSelected(_ key: String, _ value: String) -> Bool {
+    (multi[key] ?? []).contains(value)
+  }
+
+  private func toggle(_ key: String, _ value: String) {
+    var set = multi[key] ?? []
+    if set.contains(value) { set.remove(value) } else { set.insert(value) }
+    multi[key] = set
+  }
+
   /// The question tool puts the actual question in the field's description and
   /// a generic "Questions" title on the form.
   private func questionText(_ field: FormField) -> String {
@@ -322,8 +391,9 @@ struct FormCard: View {
 
   private var isComplete: Bool {
     fields.allSatisfy { field in
-      if field.required == true { return answers[field.key] != nil }
-      return true
+      guard field.required == true || fields.count == 1 else { return true }
+      if field.type == "multiselect" { return !(multi[field.key] ?? []).isEmpty }
+      return answers[field.key] != nil
     }
   }
 
@@ -336,10 +406,12 @@ struct FormCard: View {
     guard !working else { return }
     var payload: [String: FormAnswer] = [:]
     for field in fields {
-      guard let answer = answers[field.key] else { continue }
-      if field.type == "boolean" {
-        payload[field.key] = .boolean(answer == "true")
-      } else {
+      if field.type == "multiselect" {
+        let values = Array(multi[field.key] ?? [])
+        if !values.isEmpty { payload[field.key] = .strings(values) }
+      } else if field.type == "boolean" {
+        if let answer = answers[field.key] { payload[field.key] = .boolean(answer == "true") }
+      } else if let answer = answers[field.key] {
         payload[field.key] = .string(answer)
       }
     }
@@ -404,7 +476,7 @@ struct ReplySheet: View {
     Task {
       let ok = await model.send(text, to: snapshot.session)
       sending = false
-      if ok { dismiss() } else { error = "Couldn’t send that message" }
+      if ok { dismiss() } else { error = model.errorText ?? "Couldn’t send that message" }
     }
   }
 }

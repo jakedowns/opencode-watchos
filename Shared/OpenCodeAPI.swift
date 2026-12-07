@@ -6,6 +6,7 @@ enum APIError: LocalizedError, Sendable {
   case unreachable
   case badResponse(Int)
   case message(String)
+  case conflict(String)
 
   var errorDescription: String? {
     switch self {
@@ -14,6 +15,7 @@ enum APIError: LocalizedError, Sendable {
     case .unreachable: "Couldn’t reach the server"
     case let .badResponse(code): "Server answered \(code)"
     case let .message(text): text
+    case let .conflict(text): text
     }
   }
 }
@@ -76,6 +78,10 @@ struct OpenCodeAPI: Sendable {
       case 200..<300: return (data, http)
       case 401, 403: throw APIError.unauthorized
       case 404: throw APIError.badResponse(404)
+      case 409:
+        struct ServerError: Decodable { var message: String? }
+        let message = (try? JSONDecoder().decode(ServerError.self, from: data))?.message
+        throw APIError.conflict(message?.isEmpty == false ? message! : "Already answered")
       case 400..<500:
         struct ServerError: Decodable { var message: String? }
         if let server = try? JSONDecoder().decode(ServerError.self, from: data),

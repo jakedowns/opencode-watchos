@@ -5,6 +5,7 @@ struct ContentView: View {
   @State private var showPaste = false
   @State private var showScan = false
   @State private var showManual = false
+  @State private var showLog = false
 
   var body: some View {
     ZStack {
@@ -15,6 +16,9 @@ struct ContentView: View {
           if model.isConfigured {
             serverCard
             watchCard
+            if !model.watchEvents.isEmpty {
+              watchLogCard
+            }
             actions
           } else {
             getStarted
@@ -34,6 +38,16 @@ struct ContentView: View {
     }
     .sheet(isPresented: $showManual) {
       ManualPairingView(model: model)
+    }
+    .onAppear {
+      #if DEBUG
+      if ProcessInfo.processInfo.environment["OC_DEMO_LOG"] == "1" { showLog = true }
+      #endif
+    }
+    .sheet(isPresented: $showLog) {
+      WatchLogSheet(events: model.watchEvents) {
+        model.clearWatchLog()
+      }
     }
   }
 
@@ -142,6 +156,32 @@ struct ContentView: View {
           .buttonStyle(.bordered)
           .tint(OCPhone.accent)
       }
+    }
+    .phoneCard()
+  }
+
+  private var watchLogCard: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text("WATCH LOG").font(OCPhone.mono(11)).tracking(1.4).foregroundStyle(OCPhone.dim)
+        Spacer()
+        Text("\(model.watchEvents.count)")
+          .font(OCPhone.mono(10))
+          .foregroundStyle(OCPhone.weak)
+      }
+      if let event = model.watchEvents.first {
+        Text(event.message)
+          .font(.system(size: 14, weight: .medium))
+          .foregroundStyle(OCPhone.text)
+          .fixedSize(horizontal: false, vertical: true)
+        Text("\(event.kind) · \(event.date.formatted(date: .abbreviated, time: .shortened))")
+          .font(OCPhone.mono(10, weight: .regular))
+          .foregroundStyle(OCPhone.dim)
+      }
+      Button("View log") { showLog = true }
+        .font(.system(size: 13, weight: .medium))
+        .buttonStyle(.bordered)
+        .tint(OCPhone.accent)
     }
     .phoneCard()
   }
