@@ -387,15 +387,14 @@ final class WatchModel {
     snapshots = cache.snapshots
     lastUpdated = cache.savedAt
     phase = .loading
-    previews = Dictionary(uniqueKeysWithValues: snapshots.compactMap { snapshot in
-      snapshot.preview.map { (snapshot.id, $0) }
-    })
-    userPreviews = Dictionary(uniqueKeysWithValues: snapshots.compactMap { snapshot in
-      snapshot.userPreview.map { (snapshot.id, $0) }
-    })
-    previewStamps = Dictionary(uniqueKeysWithValues: snapshots.map { snapshot in
-      (snapshot.id, snapshot.session.time?.updated ?? 0)
-    })
+    previews = [:]
+    userPreviews = [:]
+    previewStamps = [:]
+    for snapshot in snapshots {
+      if let preview = snapshot.preview { previews[snapshot.id] = preview }
+      if let userPreview = snapshot.userPreview { userPreviews[snapshot.id] = userPreview }
+      previewStamps[snapshot.id] = snapshot.session.time?.updated ?? 0
+    }
   }
 
   /// Persist what the wrist last saw. Previews are trimmed; the row only shows
@@ -528,13 +527,15 @@ final class WatchModel {
   func loadPreview(for sessionID: String) async {
     guard let api, phase == .ready else { return }
     if let last = previewLoadedAt[sessionID], Date().timeIntervalSince(last) < 10 { return }
-    guard let index = snapshots.firstIndex(where: { $0.id == sessionID }) else { return }
     guard let messages = try? await api.messages(sessionID: sessionID, limit: 10) else { return }
     let preview = SnapshotService.preview(from: messages)
     let userPreview = SnapshotService.userPreview(from: messages)
     previewLoadedAt[sessionID] = Date()
     previews[sessionID] = preview
     userPreviews[sessionID] = userPreview
+    // The reply path can refresh this array while the messages were loading;
+    // never reuse an index captured before the await.
+    guard let index = snapshots.firstIndex(where: { $0.id == sessionID }) else { return }
     var snapshot = snapshots[index]
     snapshot.preview = preview
     snapshot.userPreview = userPreview.isEmpty ? nil : userPreview

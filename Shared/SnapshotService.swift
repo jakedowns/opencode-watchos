@@ -172,18 +172,20 @@ enum SnapshotService {
     var visited: Set<String> = []
     while visited.insert(current).inserted {
       if roots.contains(current) {
-        var pairs = lineage.map { ($0, current) }
-        pairs.append((current, current))
-        return (current, Dictionary(uniqueKeysWithValues: pairs))
+        var mapping: [String: String] = [:]
+        for id in lineage { mapping[id] = current }
+        mapping[current] = current
+        return (current, mapping)
       }
       lineage.append(current)
       guard let session = try? await api.session(id: current) else { return (sessionID, [:]) }
       if let parent = session.parentID, !parent.isEmpty {
         current = parent
       } else {
-        var pairs = lineage.map { ($0, current) }
-        pairs.append((current, current))
-        return (current, Dictionary(uniqueKeysWithValues: pairs))
+        var mapping: [String: String] = [:]
+        for id in lineage { mapping[id] = current }
+        mapping[current] = current
+        return (current, mapping)
       }
     }
     return (sessionID, [:])
