@@ -68,6 +68,12 @@ Watch app: stores URL + token in the Keychain, then talks to the server directly
 The Watch has its own config screen too (**Set up manually**), which is useful for
 an `http://` LAN address and a token copied from `opencode pair`.
 
+If the iPhone ever loses its copy — reinstall, new phone, or an accidental
+Unpair — **Restore from Watch** asks the Watch for the config it is still
+running on, over a transient WatchConnectivity message. It is only offered while
+the iPhone has no config, so it can never overwrite a live one, and Unpair still
+means what it says on the iPhone side.
+
 ## Requirements
 
 - OpenCode v2 on the Mac (`opencode pair` requires a recent v2 build)

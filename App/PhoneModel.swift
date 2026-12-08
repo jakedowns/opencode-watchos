@@ -23,6 +23,8 @@ final class PhoneModel {
   var notificationsEnabled: Bool = UserDefaults.standard.object(forKey: "watch.push.enabled") as? Bool ?? true
   var notificationsBusy = false
   var notificationsError: String?
+  var restoring = false
+  var restoreError: String?
   var cadence: RefreshCadence = .current
 
   let sync = WatchSync()
@@ -138,6 +140,23 @@ final class PhoneModel {
     ServerStore.save(config)
     sync.send(config)
     sentToWatchAt = Date()
+  }
+
+  /// Recovery when this phone has no config but the Watch still does: pull the
+  /// Watch's copy, adopt it, then verify and merge the addresses it advertises.
+  func restoreFromWatch() async {
+    guard !restoring, config == nil else { return }
+    restoring = true
+    restoreError = nil
+    defer { restoring = false }
+    guard let restored = await sync.requestConfig() else {
+      restoreError = sync.state.reachable
+        ? "The Watch didn’t hand over its setup. Try again."
+        : "Bring the Watch close and open OpenCode on it, then try again."
+      return
+    }
+    adopt(restored, info: nil)
+    await verify()
   }
 
   func unpair() {

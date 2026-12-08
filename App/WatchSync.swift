@@ -38,6 +38,36 @@ final class WatchSync: NSObject {
     refresh()
   }
 
+  /// Asks the Watch for the config it is still running on. Nonisolated for the
+  /// same reason as PhoneRelay: WatchConnectivity calls the reply handler on
+  /// its own queue, and a main-actor closure would trap there.
+  nonisolated func requestConfig() async -> ServerConfig? {
+    guard WCSession.isSupported() else { return nil }
+    let session = WCSession.default
+    // A fresh launch asks for this before activation has finished; wait for it
+    // rather than failing the one action the user just tapped.
+    for _ in 0..<30 where session.activationState != .activated {
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+    guard session.activationState == .activated, session.isReachable else { return nil }
+    return await withCheckedContinuation { continuation in
+      let box = ConfigReply(continuation)
+      session.sendMessage(["request": "watchConfig"], replyHandler: { reply in
+        guard let data = reply["config"] as? Data,
+              let config = try? JSONDecoder().decode(ServerConfig.self, from: data) else {
+          box.finish(nil)
+          return
+        }
+        box.finish(config)
+      }, errorHandler: { _ in
+        box.finish(nil)
+      })
+      DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+        box.finish(nil)
+      }
+    }
+  }
+
   func sendCadence(_ seconds: Int) {
     guard let session, session.activationState == .activated else { return }
     let payload: [String: Any] = ["cadence": seconds]
@@ -196,6 +226,27 @@ extension WatchSync: WCSessionDelegate {
   }
 }
 
+
+private final class ConfigReply: @unchecked Sendable {
+  private let lock = NSLock()
+  private var done = false
+  private let continuation: CheckedContinuation<ServerConfig?, Never>
+
+  init(_ continuation: CheckedContinuation<ServerConfig?, Never>) {
+    self.continuation = continuation
+  }
+
+  func finish(_ value: ServerConfig?) {
+    lock.lock()
+    if done {
+      lock.unlock()
+      return
+    }
+    done = true
+    lock.unlock()
+    continuation.resume(returning: value)
+  }
+}
 
 private final class ReplyOnce: @unchecked Sendable {
   private let lock = NSLock()

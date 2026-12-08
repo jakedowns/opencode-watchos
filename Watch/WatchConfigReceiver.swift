@@ -82,6 +82,29 @@ extension WatchConfigReceiver: WCSessionDelegate {
     }
   }
 
+  /// The iPhone lost its copy (reinstall, new phone, accidental unpair) and
+  /// asked for this Watch's config. Answered over a transient message, so the
+  /// token is never queued or persisted by WatchConnectivity.
+  nonisolated func session(
+    _ session: WCSession,
+    didReceiveMessage message: [String: Any],
+    replyHandler: @escaping ([String: Any]) -> Void
+  ) {
+    guard message["request"] as? String == "watchConfig" else {
+      replyHandler(["error": "unknown request"])
+      return
+    }
+    // Answered on WatchConnectivity's own queue: ServerStore is just defaults
+    // plus the Keychain, and hopping to the main actor would make the reply
+    // handler a cross-actor send (and reintroduce the isolation trap).
+    guard let config = ServerStore.load(),
+          let data = try? JSONEncoder().encode(config) else {
+      replyHandler(["error": "no config"])
+      return
+    }
+    replyHandler(["config": data])
+  }
+
   nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
     let data = message["config"] as? Data
     let cadence = message["cadence"] as? Int

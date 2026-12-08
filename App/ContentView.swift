@@ -52,6 +52,9 @@ struct ContentView: View {
     }
     .onAppear {
       #if DEBUG
+      if ProcessInfo.processInfo.environment["OC_RESTORE_TEST"] == "1" {
+        Task { await model.restoreFromWatch() }
+      }
       if ProcessInfo.processInfo.environment["OC_DEMO_LOG"] == "1" { showLog = true }
       #endif
     }
@@ -114,6 +117,28 @@ struct ContentView: View {
       }
       .buttonStyle(.bordered)
       .tint(OCPhone.accent)
+
+      Button {
+        Task { await model.restoreFromWatch() }
+      } label: {
+        HStack(spacing: 7) {
+          if model.restoring { ProgressView().controlSize(.small) }
+          Text(model.restoring ? "Asking the Watch…" : "Restore from Watch")
+        }
+        .font(.system(size: 16, weight: .medium))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+      }
+      .buttonStyle(.bordered)
+      .tint(OCPhone.accent)
+      .disabled(model.restoring)
+
+      if let error = model.restoreError {
+        Text(error)
+          .font(.system(size: 13))
+          .foregroundStyle(OCPhone.danger)
+          .fixedSize(horizontal: false, vertical: true)
+      }
 
       Button("Set up manually") { showManual = true }
         .font(.system(size: 14, weight: .medium))
