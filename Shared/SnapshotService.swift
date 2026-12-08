@@ -53,7 +53,10 @@ enum SnapshotService {
       guard let messages = try? await api.messages(sessionID: session.id, limit: 10) else { continue }
       requests += 1
       previews[session.id] = preview(from: messages)
-      userPreviews[session.id] = userPreview(from: messages)
+      // A long tool-heavy run can fill the window with no user message; keep
+      // the prompt we already know rather than blanking the card.
+      let prompt = userPreview(from: messages)
+      if !prompt.isEmpty { userPreviews[session.id] = prompt }
       stamps[session.id] = stamp
     }
 

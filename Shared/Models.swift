@@ -94,6 +94,23 @@ struct SessionSummary: Codable, Identifiable, Sendable, Hashable {
   }
 }
 
+extension SessionSummary {
+  /// A session created with POST /api/session carries no title until its first
+  /// prompt lands. Decoding the list used to throw on that one row, which took
+  /// the whole Watch offline while replies kept working.
+  init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    id = try container.decode(String.self, forKey: .id)
+    title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    parentID = try container.decodeIfPresent(String.self, forKey: .parentID)
+    time = try container.decodeIfPresent(Time.self, forKey: .time)
+    outcome = try container.decodeIfPresent(String.self, forKey: .outcome)
+    location = try container.decodeIfPresent(Location.self, forKey: .location)
+    model = try container.decodeIfPresent(Model.self, forKey: .model)
+    agent = try container.decodeIfPresent(String.self, forKey: .agent)
+  }
+}
+
 struct SessionPage: Decodable, Sendable {
   var data: [SessionSummary]
 }
@@ -122,15 +139,20 @@ struct TranscriptMessage: Decodable, Sendable, Identifiable {
   var id: String
   var type: String
   var content: [Block]?
+  /// A user message's prompt is a plain string on the message itself, not a
+  /// content block. Without this the Watch had no "YOU" text at all.
+  var text: String?
   var time: Time?
 
   /// The prose an assistant wrote, ignoring reasoning and tool churn.
   var plainText: String {
-    (content ?? [])
+    let blocks = (content ?? [])
       .filter { $0.type == "text" }
       .compactMap(\.text)
       .joined(separator: "\n\n")
       .trimmingCharacters(in: .whitespacesAndNewlines)
+    if !blocks.isEmpty { return blocks }
+    return (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   /// Last thing the run did when it wrote no prose: "Running execute", "Ran read".

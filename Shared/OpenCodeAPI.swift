@@ -181,13 +181,26 @@ struct OpenCodeAPI: Sendable {
 
   /// A new root session in `directory`, then its first prompt.
   func createSession(directory: String, prompt text: String) async throws -> SessionSummary {
+    // The create response is not a full session: it carries no title (and no
+    // model or agent), so decoding it as SessionSummary used to fail after the
+    // session had already been made. Read the id, prompt it, and describe it.
+    struct Created: Decodable { var id: String }
     let id = "ses_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     let body = try Self.emptyBody(["id": id, "location": ["directory": directory]])
-    let envelope: DataEnvelope<SessionSummary> = try await decoded(
+    let envelope: DataEnvelope<Created> = try await decoded(
       "/api/session", method: "POST", body: body, timeout: 30
     )
     try await prompt(sessionID: envelope.data.id, text: text)
-    return envelope.data
+    return SessionSummary(
+      id: envelope.data.id,
+      title: text.count > 80 ? String(text.prefix(80)) + "…" : text,
+      parentID: nil,
+      time: nil,
+      outcome: nil,
+      location: SessionSummary.Location(directory: directory),
+      model: nil,
+      agent: nil
+    )
   }
 
   // MARK: Push switch

@@ -119,7 +119,7 @@ struct NewSessionView: View {
         onCreated(snapshot)
       } else {
         starting = false
-        error = "Couldn’t start that session"
+        error = model.errorText ?? "Couldn’t start that session"
       }
     }
   }
