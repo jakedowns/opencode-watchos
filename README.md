@@ -195,6 +195,26 @@ Developer Mode must be on for the Watch (Settings → Privacy & Security). The W
 app is also embedded in the iPhone app, so a normal install from Xcode puts it on
 the Watch once the two are paired.
 
+## When the Watch crashes
+
+The Watch app writes a breadcrumb for each risky step — launch (with build and
+the step the previous run stopped on), `relay ask`/`relay reply`/`relay miss`,
+`refresh direct`, `refresh failed`, `reply send`/`reply ok` — and the iPhone's
+WATCH LOG card shows them. A crash leaves the last step it reached.
+
+Device crash reports carry no symbols, so archive each build once:
+
+```bash
+scripts/watch-crash.py --archive     # keep this build's dylibs, keyed by UUID
+scripts/watch-crash.py --pull        # copy systemCrashLogs off the Watch
+scripts/watch-crash.py               # symbolise and classify the newest report
+scripts/watch-crash.py --all         # one line per crash
+```
+
+The verdict names known traps, e.g. a WatchConnectivity reply handler that ran
+as a `@MainActor` closure (fixed in `e8605c6`, so a build reporting `0.1 (1)`
+still has it).
+
 ## Known limits (v1)
 
 - **No push yet.** The Watch refreshes while the app is open and the complication

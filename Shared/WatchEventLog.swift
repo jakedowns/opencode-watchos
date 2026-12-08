@@ -20,7 +20,9 @@ struct WatchEvent: Codable, Identifiable, Sendable, Equatable {
 
 enum WatchEventLog {
   private static let key = "watch.events.v1"
-  private static let limit = 50
+  /// Deep enough to hold a few minutes of launch/refresh breadcrumbs plus
+  /// older failures; the Watch sends only the newest 50 to the iPhone.
+  private static let limit = 120
 
   static func load() -> [WatchEvent] {
     guard let data = UserDefaults.standard.data(forKey: key),
@@ -33,6 +35,13 @@ enum WatchEventLog {
     events.insert(event, at: 0)
     if events.count > limit { events = Array(events.prefix(limit)) }
     save(events)
+  }
+
+  /// A breadcrumb, not a failure. Trace entries are what let a crash on the
+  /// wrist be explained after the fact: the last one written is the step the
+  /// app died on. They carry no message text, tokens or server credentials.
+  static func trace(_ message: String, detail: String? = nil) {
+    append(WatchEvent(kind: "trace", message: message, detail: detail))
   }
 
   static func save(_ events: [WatchEvent]) {

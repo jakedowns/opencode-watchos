@@ -227,7 +227,7 @@ struct ContentView: View {
           .font(OCPhone.mono(10))
           .foregroundStyle(OCPhone.weak)
       }
-      if let event = model.watchEvents.first {
+      if let event = model.watchEvents.first(where: { $0.kind != "trace" }) {
         Text(event.message)
           .font(.system(size: 14, weight: .medium))
           .foregroundStyle(OCPhone.text)

@@ -18,15 +18,15 @@ struct WatchLogSheet: View {
             HStack {
               Text(event.kind.uppercased())
                 .font(OCPhone.mono(10))
-                .foregroundStyle(OCPhone.accent)
+                .foregroundStyle(event.kind == "trace" ? OCPhone.dim : OCPhone.accent)
               Spacer()
               Text(event.date.formatted(date: .abbreviated, time: .standard))
                 .font(OCPhone.mono(10, weight: .regular))
                 .foregroundStyle(OCPhone.dim)
             }
             Text(event.message)
-              .font(.system(size: 14, weight: .medium))
-              .foregroundStyle(OCPhone.text)
+              .font(.system(size: 14, weight: event.kind == "trace" ? .regular : .medium))
+              .foregroundStyle(event.kind == "trace" ? OCPhone.weak : OCPhone.text)
               .fixedSize(horizontal: false, vertical: true)
             if let detail = event.detail, !detail.isEmpty {
               Text(detail)

@@ -27,6 +27,8 @@ struct RootView: View {
       guard model.config != nil else { return }
       PushRegistrar.shared?.resendToken()
       PushRegistrar.shared?.requestIfNeeded()
+      // Ship the previous run's breadcrumbs before this one can crash.
+      WatchConfigReceiver.shared.sendEvents(WatchEventLog.load())
       await model.refresh(force: true)
       #if DEBUG
       let demo = Demo.screen

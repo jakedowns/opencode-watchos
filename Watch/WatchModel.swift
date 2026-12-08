@@ -73,6 +73,13 @@ final class WatchModel {
     }
     #endif
     restoreCache()
+    // The newest existing entry is where the previous run stopped: the useful
+    // fact when the app dies a second or two after launch.
+    let previous = WatchEventLog.load().first
+    WatchEventLog.trace(
+      "launch",
+      detail: "build \(AppBuild.display) · \(snapshots.count) cached · \(config == nil ? "unpaired" : "paired") · prev \(previous?.kind ?? "none")"
+    )
   }
 
   var needsYou: [SessionSnapshot] { snapshots.filter(\.needsYou) }
@@ -192,10 +199,15 @@ final class WatchModel {
     // The phone, when it can answer, is the low-power path: the Watch radio
     // stays asleep and the phone does the server round trips. Direct cellular
     // remains the fallback the moment the phone is unreachable.
-    if PhoneRelay.shared.isReachable, let relayed = await PhoneRelay.shared.snapshot() {
-      self.api = OpenCodeAPI(config: config)
-      apply(relayed, viaPhone: true)
-      return
+    if PhoneRelay.shared.isReachable {
+      WatchEventLog.trace("relay ask")
+      if let relayed = await PhoneRelay.shared.snapshot() {
+        WatchEventLog.trace("relay reply", detail: "\(relayed.snapshots.count) sessions")
+        self.api = OpenCodeAPI(config: config)
+        apply(relayed, viaPhone: true)
+        return
+      }
+      WatchEventLog.trace("relay miss")
     }
 
     do {
@@ -208,6 +220,10 @@ final class WatchModel {
       if result.config.urls != config.urls {
         persist(result.config)
       }
+      WatchEventLog.trace(
+        "refresh direct",
+        detail: "\(result.snapshot.snapshots.count) sessions · \(result.elapsedMilliseconds)ms"
+      )
       self.api = OpenCodeAPI(config: result.config)
       info = result.info
       previews = result.previews
@@ -224,9 +240,11 @@ final class WatchModel {
     } catch APIError.unauthorized {
       phase = .offline
       errorText = "Token rejected. Pair again on your iPhone."
+      WatchEventLog.trace("refresh failed", detail: errorText)
     } catch {
       phase = .offline
       errorText = (error as? LocalizedError)?.errorDescription ?? "Couldn’t reach the server"
+      WatchEventLog.trace("refresh failed", detail: errorText)
     }
   }
 
@@ -581,10 +599,12 @@ final class WatchModel {
 
   func send(_ text: String, to session: SessionSummary) async -> Bool {
     guard let api, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+    WatchEventLog.trace("reply send")
     actionInFlight = session.id
     defer { actionInFlight = nil }
     do {
       try await api.prompt(sessionID: session.id, text: text)
+      WatchEventLog.trace("reply ok")
       WKInterfaceDevice.current().play(.success)
       await refresh(force: true)
       return true
