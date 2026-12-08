@@ -25,10 +25,15 @@ struct ServerConfig: Codable, Equatable, Sendable {
 
   func normalized() -> ServerConfig {
     var copy = self
+    var seen: Set<String> = []
     copy.urls = urls
       .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
       .map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
-      .filter { !$0.isEmpty }
+      .filter { !$0.isEmpty && seen.insert($0).inserted }
+      // A rotating tunnel URL would otherwise grow this forever; the address
+      // that just worked is always first.
+      .prefix(8)
+      .map { $0 }
     copy.username = username.isEmpty ? "opencode" : username
     return copy
   }

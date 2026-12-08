@@ -26,6 +26,7 @@ final class PhoneModel {
   var cadence: RefreshCadence = .current
 
   let sync = WatchSync()
+  private var verifying = false
   private var relayCache: (WatchSnapshot, Date)?
 
   init() {
@@ -81,7 +82,9 @@ final class PhoneModel {
   var isConfigured: Bool { config != nil }
 
   func verify() async {
-    guard let config else { return }
+    guard let config, !verifying else { return }
+    verifying = true
+    defer { verifying = false }
     status = .checking
     if let resolved = await OpenCodeAPI.connect(config) {
       self.config = resolved.config

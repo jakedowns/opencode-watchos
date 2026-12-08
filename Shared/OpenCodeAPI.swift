@@ -106,11 +106,11 @@ struct OpenCodeAPI: Sendable {
 
   func info() async throws -> ServerInfo {
     let (data, _) = try await send(request(try url(path: "/api/info"), timeout: 8))
-    struct Direct: Decodable { var version: String?; var hostname: String? }
+    struct Direct: Decodable { var version: String?; var hostname: String?; var urls: [String]? }
     guard let info = try? JSONDecoder().decode(Direct.self, from: data) else {
       throw APIError.message("That address isn’t an OpenCode server")
     }
-    return ServerInfo(version: info.version, hostname: info.hostname)
+    return ServerInfo(version: info.version, hostname: info.hostname, urls: info.urls)
   }
 
   func sessions(limit: Int = 24) async throws -> [SessionSummary] {
@@ -236,7 +236,17 @@ struct OpenCodeAPI: Sendable {
       candidate.urls = [raw]
       guard let info = try? await OpenCodeAPI(config: candidate).info() else { continue }
       var resolved = config.normalized()
-      resolved.urls = [raw] + resolved.urls.filter { $0 != raw }
+      // Remember every address the server advertises. A new LAN lease or a
+      // rotated tunnel URL then reconnects without pairing again; the address
+      // that just answered stays first so the next attempt is instant.
+      var merged = [raw]
+      for advertised in info.urls ?? [] where !merged.contains(advertised) {
+        merged.append(advertised)
+      }
+      for known in resolved.urls where !merged.contains(known) {
+        merged.append(known)
+      }
+      resolved.urls = merged
       return (resolved, info)
     }
     return nil

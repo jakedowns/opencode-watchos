@@ -7,6 +7,7 @@ struct ContentView: View {
   @State private var showScan = false
   @State private var showManual = false
   @State private var showLog = false
+  @Environment(\.scenePhase) private var scenePhase
   @State private var copiedPushToken = false
 
   var body: some View {
@@ -42,6 +43,12 @@ struct ContentView: View {
     }
     .sheet(isPresented: $showManual) {
       ManualPairingView(model: model)
+    }
+    .onChange(of: scenePhase) { _, phase in
+      // Coming back from the background is the cheap moment to re-check every
+      // stored address, so a new LAN lease reconnects without re-pairing.
+      guard phase == .active, model.isConfigured else { return }
+      Task { await model.verify() }
     }
     .onAppear {
       #if DEBUG
@@ -127,6 +134,11 @@ struct ContentView: View {
         Text(config.displayName).font(.system(size: 19, weight: .semibold)).foregroundStyle(OCPhone.text)
         HStack(spacing: 6) {
           Text(config.displayAddress).font(OCPhone.mono(12, weight: .regular)).foregroundStyle(OCPhone.weak)
+          if config.urls.count > 1 {
+            Text("· \(config.urls.count) addresses")
+              .font(OCPhone.mono(11, weight: .regular))
+              .foregroundStyle(OCPhone.dim)
+          }
           if let version = model.info?.version {
             Text("·").foregroundStyle(OCPhone.dim)
             Text("v\(version)").font(OCPhone.mono(12, weight: .regular)).foregroundStyle(OCPhone.dim)
@@ -135,6 +147,11 @@ struct ContentView: View {
       }
       if case let .failed(message) = model.status {
         Text(message).font(.system(size: 13)).foregroundStyle(OCPhone.danger)
+          .fixedSize(horizontal: false, vertical: true)
+        Button("Try again") { Task { await model.verify() } }
+          .font(.system(size: 13, weight: .medium))
+          .buttonStyle(.bordered)
+          .tint(OCPhone.accent)
       }
     }
     .phoneCard()
