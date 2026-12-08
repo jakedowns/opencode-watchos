@@ -63,6 +63,10 @@ final class PhoneModel {
       self?.pushToken = token
       UserDefaults.standard.set(token, forKey: "watch.push.token")
     }
+    sync.onAccent = { hex in
+      // Picked on the Watch; adopt it here so both screens match.
+      AccentStore.shared.set(hex)
+    }
     sync.snapshotProvider = { [weak self] in
       await self?.relaySnapshotData()
     }
@@ -205,6 +209,18 @@ final class PhoneModel {
       notificationsEnabled = enabled
       UserDefaults.standard.set(enabled, forKey: "watch.push.enabled")
     }
+  }
+
+  var accentHex: String { AccentStore.shared.hex }
+
+  func setAccent(_ hex: String) {
+    AccentStore.shared.set(hex)
+    sync.sendAccent(AccentStore.shared.hex)
+  }
+
+  func resetAccent() {
+    AccentStore.shared.reset()
+    sync.sendAccent(AccentStore.shared.hex)
   }
 
   func setCadence(_ value: RefreshCadence) {

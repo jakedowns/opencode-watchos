@@ -9,8 +9,30 @@ struct HomeView: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
-        Button { showServer = true } label: { header }
+        HStack(spacing: 6) {
+          Button { showServer = true } label: { header }
+            .buttonStyle(.plain)
+
+          // Pull-to-refresh on a watchOS ScrollView is not reliable, so the
+          // list always has a visible way to ask again.
+          Button {
+            Task { await model.refresh(force: true) }
+          } label: {
+            ZStack {
+              Circle().fill(OC.surfaceHigh)
+              if model.isRefreshing {
+                ProgressView().controlSize(.mini).tint(OC.accent)
+              } else {
+                Image(systemName: "arrow.clockwise")
+                  .font(.system(size: 11, weight: .semibold))
+                  .foregroundStyle(OC.accent)
+              }
+            }
+            .frame(width: 28, height: 28)
+          }
           .buttonStyle(.plain)
+          .disabled(model.isRefreshing)
+        }
 
         Button { showNew = true } label: {
           HStack(spacing: 5) {
@@ -284,6 +306,33 @@ struct ServerSheet: View {
             Text(stat.viaPhone ? "Last: via iPhone" : "Last: \(stat.requests) req · \(stat.milliseconds) ms")
               .font(OC.meta(9))
               .foregroundStyle(OC.dim)
+          }
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+          Text("ACCENT").font(OC.meta(9)).tracking(1.2).foregroundStyle(OC.dim)
+          HStack(spacing: 5) {
+            ForEach(AccentTheme.presets, id: \.self) { hex in
+              Button {
+                model.setAccent(hex)
+              } label: {
+                Circle()
+                  .fill(Color(hex: hex))
+                  .frame(width: 21, height: 21)
+                  .overlay(
+                    Circle().strokeBorder(.white.opacity(model.accentHex == hex ? 0.9 : 0.08), lineWidth: 1.5)
+                  )
+              }
+              .buttonStyle(.plain)
+            }
+          }
+          HStack(spacing: 6) {
+            Text("HUE").font(OC.meta(9)).foregroundStyle(OC.dim)
+            Slider(value: Binding(
+              get: { AccentTheme.hue(of: model.accentHex) },
+              set: { model.setAccent(AccentTheme.hex(hue: $0)) }
+            ), in: 0...1)
+            .tint(OC.accent)
           }
         }
 

@@ -28,7 +28,7 @@ struct SessionDetailView: View {
             .foregroundStyle(OC.danger)
             .fixedSize(horizontal: false, vertical: true)
         }
-        if !snapshot.permissions.isEmpty || !snapshot.forms.isEmpty {
+        if !visiblePermissions.isEmpty || !visibleForms.isEmpty {
           requests
         }
         if let userPreview = snapshot.userPreview, !userPreview.isEmpty {
@@ -36,7 +36,7 @@ struct SessionDetailView: View {
         }
         if let preview = snapshot.preview, !preview.isEmpty {
           messageCard("AGENT", preview)
-        } else if snapshot.permissions.isEmpty && snapshot.forms.isEmpty && snapshot.userPreview == nil {
+        } else if visiblePermissions.isEmpty && visibleForms.isEmpty && snapshot.userPreview == nil {
           Text("Waiting for the first message.")
             .font(OC.body(12))
             .foregroundStyle(OC.weak)
@@ -64,11 +64,8 @@ struct SessionDetailView: View {
           Image(systemName: "mic.fill").font(.system(size: 12))
           Text("Reply").font(OC.meta(12))
         }
-        .frame(maxWidth: .infinity)
       }
-      .buttonStyle(.borderedProminent)
-      .tint(OC.accent)
-      .foregroundStyle(.black)
+      .buttonStyle(OCCapsuleButtonStyle(fill: OC.accent, text: .black))
 
       if snapshot.state == .working {
         Button { Task { await model.stop(snapshot.session) } } label: {
@@ -76,10 +73,8 @@ struct SessionDetailView: View {
             Image(systemName: "stop.fill").font(.system(size: 11))
             Text("Stop").font(OC.meta(12))
           }
-          .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered)
-        .tint(OC.danger)
+        .buttonStyle(OCCapsuleButtonStyle(fill: OC.danger.opacity(0.16), text: OC.danger, stroke: OC.danger.opacity(0.35)))
       }
     }
   }
@@ -109,31 +104,75 @@ struct SessionDetailView: View {
     }
   }
 
+  /// A request is hidden the moment it is submitted and comes straight back if
+  /// the call throws: `actionInFlight` is cleared in the model's defer, so a
+  /// failure re-renders the same card with its error.
+  private var visiblePermissions: [PermissionRequest] {
+    snapshot.permissions.filter { model.actionInFlight != $0.id }
+  }
+
+  private var visibleForms: [FormRequest] {
+    snapshot.forms.filter { model.actionInFlight != $0.id }
+  }
+
   private var requests: some View {
     VStack(alignment: .leading, spacing: 9) {
-      ForEach(snapshot.permissions) { permission in
+      ForEach(visiblePermissions) { permission in
         PermissionCard(model: model, permission: permission, directory: snapshot.session.directory)
       }
-      ForEach(snapshot.forms) { form in
+      ForEach(visibleForms) { form in
         FormCard(model: model, form: form, directory: snapshot.session.directory)
       }
     }
   }
 
   private func messageCard(_ label: String, _ text: String) -> some View {
+    MessageCard(label: label, text: text)
+  }
+}
+
+// MARK: - Message
+
+/// A long agent message is clipped to eight lines. Tapping the card opens it
+/// in full; tapping again folds it back, so the request cards below stay close.
+struct MessageCard: View {
+  let label: String
+  let text: String
+  @State private var expanded = false
+
+  /// Eight lines on a 46mm watch is roughly this much text.
+  private var isLong: Bool { text.count > 200 }
+
+  var body: some View {
     VStack(alignment: .leading, spacing: 5) {
-      Text(label)
-        .font(OC.meta(9))
-        .tracking(1.3)
-        .foregroundStyle(label == "YOU" ? OC.weak : OC.dim)
+      HStack(spacing: 4) {
+        Text(label)
+          .font(OC.meta(9))
+          .tracking(1.3)
+          .foregroundStyle(label == "YOU" ? OC.weak : OC.dim)
+        Spacer(minLength: 0)
+        if isLong {
+          Text(expanded ? "LESS" : "MORE")
+            .font(OC.meta(8))
+            .tracking(1.1)
+            .foregroundStyle(OC.accent)
+        }
+      }
       Text(text)
         .font(OC.body(12))
         .foregroundStyle(OC.text.opacity(0.92))
         .lineSpacing(1.5)
-        .lineLimit(8)
+        .lineLimit(expanded ? nil : 8)
         .fixedSize(horizontal: false, vertical: true)
     }
     .ocCard()
+    .contentShape(Rectangle())
+    .onTapGesture {
+      guard isLong else { return }
+      withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityHint(isLong ? (expanded ? "Double tap to collapse" : "Double tap to read the whole message") : "")
   }
 }
 

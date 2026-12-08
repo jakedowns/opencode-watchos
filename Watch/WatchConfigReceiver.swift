@@ -37,6 +37,16 @@ final class WatchConfigReceiver: NSObject {
     session.transferUserInfo(payload)
   }
 
+  /// The Watch picked a colour; the iPhone adopts it so both screens match.
+  func sendAccent(_ hex: String) {
+    guard let session, session.activationState == .activated else { return }
+    let payload: [String: Any] = ["accent": hex]
+    if session.isReachable {
+      session.sendMessage(payload, replyHandler: nil)
+    }
+    session.transferUserInfo(payload)
+  }
+
   func sendEvents(_ events: [WatchEvent]) {
     guard let session, session.activationState == .activated,
           let data = try? JSONEncoder().encode(Array(events.prefix(50))) else { return }
@@ -49,6 +59,10 @@ final class WatchConfigReceiver: NSObject {
     guard let config = try? JSONDecoder().decode(ServerConfig.self, from: data) else { return }
     ServerStore.save(config)
     NotificationCenter.default.post(name: .openCodeConfigChanged, object: nil)
+  }
+
+  private func adoptAccent(_ hex: String) {
+    AccentStore.shared.set(hex)
   }
 
   private func adoptCadence(_ seconds: Int) {
@@ -67,18 +81,22 @@ extension WatchConfigReceiver: WCSessionDelegate {
   nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
     let data = applicationContext["config"] as? Data
     let cadence = applicationContext["cadence"] as? Int
+    let accent = applicationContext["accent"] as? String
     Task { @MainActor in
       if let data { self.adopt(data) }
       if let cadence { self.adoptCadence(cadence) }
+      if let accent { self.adoptAccent(accent) }
     }
   }
 
   nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
     let data = userInfo["config"] as? Data
     let cadence = userInfo["cadence"] as? Int
+    let accent = userInfo["accent"] as? String
     Task { @MainActor in
       if let data { self.adopt(data) }
       if let cadence { self.adoptCadence(cadence) }
+      if let accent { self.adoptAccent(accent) }
     }
   }
 
@@ -108,9 +126,11 @@ extension WatchConfigReceiver: WCSessionDelegate {
   nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
     let data = message["config"] as? Data
     let cadence = message["cadence"] as? Int
+    let accent = message["accent"] as? String
     Task { @MainActor in
       if let data { self.adopt(data) }
       if let cadence { self.adoptCadence(cadence) }
+      if let accent { self.adoptAccent(accent) }
     }
   }
 }

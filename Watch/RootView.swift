@@ -36,6 +36,20 @@ struct RootView: View {
         path.append(snapshot)
       } else if path.isEmpty, demo == "form", model.snapshots.count > 1 {
         path.append(model.snapshots[1])
+      } else if path.isEmpty, demo == "actions",
+                let source = model.snapshots.first(where: { !$0.needsYou }) {
+        // A bare detail screen, so the action buttons are on screen for a shot.
+        var bare = source
+        bare.session.id = source.session.id + "-actions"
+        bare.preview = nil
+        bare.userPreview = nil
+        bare.permissions = []
+        bare.forms = []
+        bare.state = .working
+        path.append(bare)
+      } else if path.isEmpty, demo == "plain",
+                let snapshot = model.snapshots.first(where: { !$0.needsYou && $0.state == .working }) {
+        path.append(snapshot)
       }
       #endif
       while !Task.isCancelled {

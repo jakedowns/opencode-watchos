@@ -20,6 +20,7 @@ struct ContentView: View {
             serverCard
             watchCard
             refreshCard
+            appearanceCard
             if let token = model.pushToken {
               pushCard(token)
             }
@@ -256,6 +257,48 @@ struct ContentView: View {
         }
       }
       .pickerStyle(.segmented)
+    }
+    .phoneCard()
+  }
+
+  private var appearanceCard: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text("APPEARANCE").font(OCPhone.mono(11)).tracking(1.4).foregroundStyle(OCPhone.dim)
+        Spacer()
+        if model.accentHex != AccentTheme.defaultHex {
+          Button("Reset") { model.resetAccent() }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(OCPhone.weak)
+        }
+      }
+      Text("The accent used on both screens and the complication.")
+        .font(.system(size: 13))
+        .foregroundStyle(OCPhone.weak)
+        .fixedSize(horizontal: false, vertical: true)
+
+      HStack(spacing: 8) {
+        ForEach(AccentTheme.presets, id: \.self) { hex in
+          Button {
+            model.setAccent(hex)
+          } label: {
+            Circle()
+              .fill(Color(hex: hex))
+              .frame(width: 26, height: 26)
+              .overlay(
+                Circle().strokeBorder(.white.opacity(model.accentHex == hex ? 0.9 : 0.1), lineWidth: 2)
+              )
+          }
+          .buttonStyle(.plain)
+        }
+      }
+
+      ColorPicker("Custom colour", selection: Binding(
+        get: { AccentStore.shared.color },
+        set: { model.setAccent(AccentTheme.hex(from: $0)) }
+      ))
+      .font(.system(size: 14, weight: .medium))
+      .tint(OCPhone.accent)
     }
     .phoneCard()
   }

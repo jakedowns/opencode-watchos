@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum OCPhone {
-  static let accent = Color(red: 0.9804, green: 0.698, blue: 0.5137)
+  @MainActor static var accent: Color { AccentStore.shared.color }
   static let canvas = Color(red: 0.0706, green: 0.0706, blue: 0.0706)
   static let card = Color(red: 0.11, green: 0.11, blue: 0.11)
   static let text = Color(red: 0.95, green: 0.95, blue: 0.95)

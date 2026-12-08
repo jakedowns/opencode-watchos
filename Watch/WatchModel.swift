@@ -97,6 +97,18 @@ final class WatchModel {
     return busy ? active : max(60, active * 2)
   }
 
+  var accentHex: String { AccentStore.shared.hex }
+
+  /// Picked on the Watch; the iPhone adopts it so both screens match.
+  func setAccent(_ hex: String) {
+    AccentStore.shared.set(hex)
+    WatchConfigReceiver.shared.sendAccent(AccentStore.shared.hex)
+  }
+
+  func adoptAccent(_ hex: String) {
+    AccentStore.shared.set(hex)
+  }
+
   func setCadence(_ value: RefreshCadence) {
     cadence = value
     RefreshCadence.save(value)
@@ -240,6 +252,16 @@ final class WatchModel {
     } catch APIError.unauthorized {
       phase = .offline
       errorText = "Token rejected. Pair again on your iPhone."
+      WatchEventLog.trace("refresh failed", detail: errorText)
+    } catch let APIError.message(text) {
+      // The server answered; the payload or route did not work. Calling that
+      // "offline" sent us chasing the network for a decode bug.
+      errorText = text
+      phase = snapshots.isEmpty ? .offline : .ready
+      WatchEventLog.trace("refresh failed", detail: text)
+    } catch let APIError.badResponse(code) {
+      errorText = "Server answered \(code)"
+      phase = snapshots.isEmpty ? .offline : .ready
       WatchEventLog.trace("refresh failed", detail: errorText)
     } catch {
       phase = .offline
@@ -457,8 +479,21 @@ final class WatchModel {
 
   // MARK: Actions
 
+  /// Actions can be tapped from cached state before the first refresh finishes.
+  /// That used to leave `api` nil, so the tap did nothing at all.
+  private func client() async -> OpenCodeAPI? {
+    if let api { return api }
+    guard let config, let resolved = await OpenCodeAPI.connect(config) else { return nil }
+    let made = OpenCodeAPI(config: resolved.config)
+    api = made
+    return made
+  }
+
   func reply(to permission: PermissionRequest, decision: String) async {
-    guard let api else { return }
+    guard let api = await client() else {
+      errorText = "Not connected yet. Pull down to refresh."
+      return
+    }
     actionInFlight = permission.id
     defer { actionInFlight = nil }
     do {
@@ -484,7 +519,10 @@ final class WatchModel {
   }
 
   func answer(form: FormRequest, answers: [String: FormAnswer], directory: String) async {
-    guard let api else { return }
+    guard let api = await client() else {
+      errorText = "Not connected yet. Pull down to refresh."
+      return
+    }
     actionInFlight = form.id
     defer { actionInFlight = nil }
     do {
@@ -550,7 +588,7 @@ final class WatchModel {
     let userPreview = SnapshotService.userPreview(from: messages)
     previewLoadedAt[sessionID] = Date()
     previews[sessionID] = preview
-    userPreviews[sessionID] = userPreview
+    if !userPreview.isEmpty { userPreviews[sessionID] = userPreview }
     // The reply path can refresh this array while the messages were loading;
     // never reuse an index captured before the await.
     guard let index = snapshots.firstIndex(where: { $0.id == sessionID }) else { return }
@@ -561,7 +599,10 @@ final class WatchModel {
   }
 
   func createSession(directory: String, text: String) async -> SessionSnapshot? {
-    guard let api else { return nil }
+    guard let api = await client() else {
+      errorText = "Not connected yet. Pull down to refresh."
+      return nil
+    }
     actionInFlight = "new-session"
     defer { actionInFlight = nil }
     do {
@@ -572,7 +613,9 @@ final class WatchModel {
         ?? SessionSnapshot(session: session, state: .working, preview: text)
     } catch {
       WKInterfaceDevice.current().play(.failure)
-      errorText = "Couldn’t start that session"
+      let message = (error as? LocalizedError)?.errorDescription ?? "Couldn’t start that session"
+      errorText = message
+      record("new-session", message, detail: directory)
       return nil
     }
   }
@@ -585,7 +628,7 @@ final class WatchModel {
   }
 
   func stop(_ session: SessionSummary) async {
-    guard let api else { return }
+    guard let api = await client() else { return }
     actionInFlight = session.id
     defer { actionInFlight = nil }
     do {

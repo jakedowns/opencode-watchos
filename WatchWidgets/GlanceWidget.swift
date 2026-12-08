@@ -56,7 +56,7 @@ struct GlanceView: View {
   @Environment(\.widgetFamily) private var family
   let entry: GlanceEntry
 
-  private let accent = Color(red: 0.98, green: 0.698, blue: 0.514)
+  private var accent: Color { Color(hex: AccentTheme.hex) }
   private let ok = Color(red: 0.56, green: 0.85, blue: 0.60)
 
   var body: some View {

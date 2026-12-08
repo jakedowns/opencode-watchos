@@ -25,6 +25,7 @@ final class WatchSync: NSObject {
   var onChange: ((WatchState) -> Void)?
   var onEvents: (([WatchEvent]) -> Void)?
   var onPushToken: ((String) -> Void)?
+  var onAccent: ((String) -> Void)?
   var snapshotProvider: (() async -> Data?)?
   private var pending: ServerConfig?
   private var session: WCSession? { WCSession.isSupported() ? .default : nil }
@@ -66,6 +67,15 @@ final class WatchSync: NSObject {
         box.finish(nil)
       }
     }
+  }
+
+  func sendAccent(_ hex: String) {
+    guard let session, session.activationState == .activated else { return }
+    let payload: [String: Any] = ["accent": hex]
+    if session.isReachable {
+      session.sendMessage(payload, replyHandler: nil)
+    }
+    session.transferUserInfo(payload)
   }
 
   func sendCadence(_ seconds: Int) {
@@ -170,12 +180,14 @@ extension WatchSync: WCSessionDelegate {
     let pushToken = message["pushToken"] as? String
     let wantsConfig = message["request"] as? String == "config"
     let log = message["watchLog"] as? Data
+    let accent = message["accent"] as? String
     Task { @MainActor in
       if wantsConfig, let config = self.configured() {
         self.deliver(config)
       }
       if let log { self.receiveEvents(log) }
       if let pushToken { self.onPushToken?(pushToken) }
+      if let accent { self.onAccent?(accent) }
       self.refresh()
     }
   }
@@ -183,9 +195,11 @@ extension WatchSync: WCSessionDelegate {
   nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
     let data = userInfo["watchLog"] as? Data
     let pushToken = userInfo["pushToken"] as? String
+    let accent = userInfo["accent"] as? String
     Task { @MainActor in
       if let data { self.receiveEvents(data) }
       if let pushToken { self.onPushToken?(pushToken) }
+      if let accent { self.onAccent?(accent) }
     }
   }
 
