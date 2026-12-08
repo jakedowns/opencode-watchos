@@ -7,14 +7,15 @@ import WatchConnectivity
 final class PhoneRelay {
   static let shared = PhoneRelay()
 
-  var isReachable: Bool {
-    WCSession.isSupported()
-      && WCSession.default.activationState == .activated
-      && WCSession.default.isReachable
-  }
+  var isReachable: Bool { watchSessionReachable() }
 
-  func snapshot() async -> WatchSnapshot? {
-    guard isReachable else { return nil }
+  /// Deliberately **not** main-actor isolated. WatchConnectivity invokes the
+  /// message callbacks on its own utility operation queue; a closure written
+  /// inside a main-actor method inherits that isolation, and Swift 6 then
+  /// asserts the executor in the runtime and traps with EXC_BREAKPOINT
+  /// (dispatch_assert_queue_fail) the moment the phone replies.
+  nonisolated func snapshot() async -> WatchSnapshot? {
+    guard watchSessionReachable() else { return nil }
     let session = WCSession.default
     return await withCheckedContinuation { continuation in
       let box = SnapshotReply(continuation)
@@ -33,6 +34,12 @@ final class PhoneRelay {
       }
     }
   }
+}
+
+private func watchSessionReachable() -> Bool {
+  WCSession.isSupported()
+    && WCSession.default.activationState == .activated
+    && WCSession.default.isReachable
 }
 
 private final class SnapshotReply: @unchecked Sendable {

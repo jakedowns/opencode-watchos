@@ -17,6 +17,19 @@ falls straight through to the direct client. Actions (approve, answer, reply,
 stop) are still sent directly today, so a relay timeout can never double-apply a
 mutation. 409 responses are treated as “already settled”.
 
+## WatchConnectivity threading
+
+`WCSession` delivers delegate callbacks and message replies on its own utility
+operation queue, never on the main thread. Closures written inside a
+`@MainActor` type inherit main-actor isolation, and Swift 6 then asserts the
+executor at runtime — the app dies with `EXC_BREAKPOINT` (SIGTRAP) inside
+`dispatch_assert_queue_fail` the first time the phone answers.
+
+So: every `sendMessage` reply/error handler, timer and completion closure in
+`PhoneRelay` lives in a `nonisolated` function, and every `WCSessionDelegate`
+method is `nonisolated` and hops to the main actor with `Task { @MainActor in }`.
+Keep new callbacks in that shape.
+
 ## Cadence
 
 The active cadence is a setting, 15 / 25 / 30 seconds, on both screens. The iPhone

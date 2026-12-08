@@ -1,6 +1,7 @@
 promo/
 build/
 build-device/
+build-watchsim/
 ref/
 shots/
 .shots/
