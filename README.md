@@ -24,6 +24,8 @@ server or session data.
 - **Visible failures** — a failed approval, answer, reply or stop shows the
   server’s message on the Watch, inline on the request and in the reply sheet,
   and records it in a log you can review on the iPhone.
+- **Watch log** — the iPhone’s WATCH LOG card always shows the latest recorded
+  failure (or “no errors yet”) and opens the full, shareable list.
 - **Working** — sessions with a run in flight, plus the latest line the agent wrote.
 - **Recent** — the last few sessions, with a cleaned preview of the newest message.
 - **Reply** — dictation or scribble, with quick replies ("Continue", "Looks good",

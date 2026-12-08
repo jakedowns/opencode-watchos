@@ -22,9 +22,7 @@ struct ContentView: View {
             if let token = model.pushToken {
               pushCard(token)
             }
-            if !model.watchEvents.isEmpty {
-              watchLogCard
-            }
+            watchLogCard
             actions
           } else {
             getStarted
@@ -237,6 +235,11 @@ struct ContentView: View {
         Text("\(event.kind) · \(event.date.formatted(date: .abbreviated, time: .shortened))")
           .font(OCPhone.mono(10, weight: .regular))
           .foregroundStyle(OCPhone.dim)
+      } else {
+        Text("No errors yet. Failed replies and approvals land here.")
+          .font(.system(size: 13))
+          .foregroundStyle(OCPhone.weak)
+          .fixedSize(horizontal: false, vertical: true)
       }
       Button("View log") { showLog = true }
         .font(.system(size: 13, weight: .medium))
