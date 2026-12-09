@@ -23,6 +23,9 @@ final class PhoneModel {
   var notificationsEnabled: Bool = UserDefaults.standard.object(forKey: "watch.push.enabled") as? Bool ?? true
   var notificationsBusy = false
   var notificationsError: String?
+  var testPushBusy = false
+  var testPushSentAt: Date?
+  var testPushError: String?
   var restoring = false
   var restoreError: String?
   var cadence: RefreshCadence = .current
@@ -200,6 +203,23 @@ final class PhoneModel {
         notificationsError = "Couldn’t update notifications"
       }
       notificationsBusy = false
+    }
+  }
+
+  func sendTestPush() {
+    guard !testPushBusy else { return }
+    testPushBusy = true
+    testPushSentAt = nil
+    testPushError = nil
+    Task {
+      do {
+        guard let config else { throw APIError.noAddress }
+        try await OpenCodeAPI(config: config).sendTestPush()
+        testPushSentAt = Date()
+      } catch {
+        testPushError = error.localizedDescription
+      }
+      testPushBusy = false
     }
   }
 

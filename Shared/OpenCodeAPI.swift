@@ -229,6 +229,22 @@ struct OpenCodeAPI: Sendable {
     return reply.output.enabled
   }
 
+  /// Asks the Mac to send a real APNs alert to the paired Watch.
+  func sendTestPush() async throws {
+    struct Empty: Encodable {}
+    struct Body: Encodable { var input: Empty }
+    struct Reply: Decodable {
+      struct Output: Decodable { var sent: Bool }
+      var output: Output
+    }
+    let body = try JSONEncoder().encode(Body(input: Empty()))
+    // The Mac waits up to 10s on APNs, so allow the round trip to finish.
+    let reply: Reply = try await decoded("/api/rpc/watch-push/test", method: "POST", body: body, timeout: 15)
+    guard reply.output.sent else {
+      throw APIError.message("The Mac didn’t send the notification")
+    }
+  }
+
   func defaultDirectory() async -> String? {
     let location: DefaultLocation? = try? await decoded("/api/location")
     return location?.directory

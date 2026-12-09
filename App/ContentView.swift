@@ -230,6 +230,32 @@ struct ContentView: View {
         Text(error).font(.system(size: 12)).foregroundStyle(OCPhone.danger)
       }
 
+      Button {
+        model.sendTestPush()
+      } label: {
+        HStack(spacing: 7) {
+          if model.testPushBusy { ProgressView().controlSize(.small) }
+          Text(model.testPushBusy ? "Sending…" : "Send test notification")
+        }
+        .font(.system(size: 13, weight: .medium))
+      }
+      .buttonStyle(.bordered)
+      .tint(OCPhone.accent)
+      .disabled(model.testPushBusy)
+
+      if model.testPushSentAt != nil {
+        Text("Sent to your Watch")
+          .font(.system(size: 12, weight: .medium))
+          .foregroundStyle(OCPhone.ok)
+      }
+
+      if let error = model.testPushError {
+        Text(error)
+          .font(.system(size: 12))
+          .foregroundStyle(OCPhone.danger)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+
       Button(copiedPushToken ? "Copied" : "Copy token") {
         UIPasteboard.general.string = token
         copiedPushToken = true
