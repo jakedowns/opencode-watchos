@@ -75,7 +75,8 @@ struct ContentView: View {
           Text(">_").font(OCPhone.mono(17, weight: .heavy)).foregroundStyle(OCPhone.accent)
         }
         .frame(width: 44, height: 44)
-        Text("OpenWatch").font(OCPhone.mono(19)).foregroundStyle(OCPhone.text)
+        OpenWatchWordmark(color: OCPhone.text)
+          .frame(height: 22)
         Spacer()
       }
       Text("Your sessions, on your wrist.")

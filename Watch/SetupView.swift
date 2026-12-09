@@ -15,9 +15,9 @@ struct SetupView: View {
         }
         .padding(.top, 4)
 
-        Text("OpenWatch")
-          .font(OC.title(18))
-          .foregroundStyle(OC.text)
+        OpenWatchWordmark(color: OC.text)
+          .frame(height: 13)
+          .padding(.vertical, 2)
 
         Text("Pair on your iPhone")
           .font(OC.body(13))
