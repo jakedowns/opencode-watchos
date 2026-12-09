@@ -12,7 +12,8 @@ struct SessionDetailView: View {
   }
 
   var body: some View {
-    ScrollView {
+    ScrollViewReader { proxy in
+      ScrollView {
       VStack(alignment: .leading, spacing: 11) {
         header
         if model.phase == .offline, let last = model.lastUpdated {
@@ -47,11 +48,30 @@ struct SessionDetailView: View {
       .padding(.horizontal, 2)
       .padding(.bottom, 54)
     }
+    .onAppear {
+      #if DEBUG
+      // Promo capture: nudge the question card up so its submit row is whole.
+      if Demo.screen == "form" || Demo.screen == "multi" {
+        Task {
+          try? await Task.sleep(for: .milliseconds(2500))
+          withAnimation(nil) {
+            proxy.scrollTo("submit", anchor: UnitPoint(x: 0.5, y: 0.97))
+          }
+        }
+      }
+      #endif
+    }
     .background(OC.canvas)
     .navigationTitle("")
     .navigationBarTitleDisplayMode(.inline)
-    .refreshable { await model.refresh(force: true) }
-    .task { await model.loadPreview(for: sessionID) }
+      .refreshable { await model.refresh(force: true) }
+      .task { await model.loadPreview(for: sessionID) }
+    .onAppear {
+      #if DEBUG
+      if Demo.screen == "reply" { showReply = true }
+      #endif
+    }
+    }
     .sheet(isPresented: $showReply) {
       ReplySheet(model: model, snapshot: snapshot)
     }
@@ -59,6 +79,7 @@ struct SessionDetailView: View {
 
   private var actions: some View {
     VStack(spacing: 7) {
+      // anchor for the capture scroll
       Button { showReply = true } label: {
         HStack(spacing: 5) {
           Image(systemName: "mic.fill").font(.system(size: 12))
@@ -77,6 +98,7 @@ struct SessionDetailView: View {
         .buttonStyle(OCCapsuleButtonStyle(fill: OC.danger.opacity(0.16), text: OC.danger, stroke: OC.danger.opacity(0.35)))
       }
     }
+    .id("actions")
   }
 
   private var header: some View {
@@ -270,7 +292,7 @@ struct FormCard: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 5) {
         Image(systemName: "questionmark.bubble.fill").font(.system(size: 10))
         Text("QUESTION").font(OC.meta(9)).tracking(1.2)
@@ -288,9 +310,22 @@ struct FormCard: View {
           Button {
             submit(field: field, value: option.value)
           } label: {
-            optionLabel(option, checkmark: false)
+            HStack(alignment: .top, spacing: 5) {
+              Image(systemName: "circle")
+                .font(.system(size: 10))
+                .foregroundStyle(OC.dim)
+              VStack(alignment: .leading, spacing: 1) {
+                Text(option.label).font(OC.meta(12))
+                if let description = option.description, !description.isEmpty {
+                  Text(description).font(OC.body(10)).foregroundStyle(OC.weak).lineLimit(1)
+                }
+              }
+              Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
           }
-          .buttonStyle(.bordered)
+          .buttonStyle(.plain)
           .disabled(working)
         }
       } else {
@@ -310,6 +345,7 @@ struct FormCard: View {
         .tint(OC.accent)
         .foregroundStyle(.black)
         .disabled(working || !isComplete)
+        .id("submit")
       }
 
       if let failure = model.lastFailure, failure.id == form.id {
@@ -327,6 +363,18 @@ struct FormCard: View {
       }
     }
     .ocCard()
+    .onAppear {
+      #if DEBUG
+      // Promo capture: show the multi-select filling in.
+      if Demo.screen == "multi",
+         let raw = ProcessInfo.processInfo.environment["OC_DEMO_CHECKS"],
+         let count = Int(raw), count > 0,
+         let field = fields.first(where: { $0.type == "multiselect" }),
+         let options = field.choiceOptions {
+        multi[field.key] = Set(options.prefix(count).map(\.value))
+      }
+      #endif
+    }
   }
 
   @ViewBuilder
@@ -475,44 +523,57 @@ struct ReplySheet: View {
   private let quick: [String] = ["Continue", "Looks good", "Try again"]
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 8) {
-        Text("Reply to \(snapshot.title)")
-          .font(OC.meta(10))
-          .foregroundStyle(OC.weak)
-          .lineLimit(2)
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(alignment: .leading, spacing: 8) {
+          Text("Reply to \(snapshot.title)")
+            .font(OC.meta(10))
+            .foregroundStyle(OC.weak)
+            .lineLimit(2)
 
-        ForEach(quick, id: \.self) { text in
-          Button(text) { send(text) }
-            .buttonStyle(.bordered)
-            .font(OC.meta(11))
-            .disabled(sending)
-        }
-
-        TextFieldLink(prompt: Text("Say something"), label: {
-          HStack(spacing: 5) {
-            Image(systemName: "mic.fill").font(.system(size: 11))
-            Text("Dictate a reply").font(OC.meta(11))
+          ForEach(quick, id: \.self) { text in
+            Button(text) { send(text) }
+              .buttonStyle(.bordered)
+              .font(OC.meta(11))
+              .disabled(sending)
           }
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, 2)
-        }, onSubmit: { send($0) })
 
-        if sending {
-          HStack(spacing: 5) {
-            ProgressView().controlSize(.mini)
-            Text("Sending…").font(OC.meta(10)).foregroundStyle(OC.weak)
+          TextFieldLink(prompt: Text("Say something"), label: {
+            HStack(spacing: 5) {
+              Image(systemName: "mic.fill").font(.system(size: 11))
+              Text("Dictate a reply").font(OC.meta(11))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 2)
+          }, onSubmit: { send($0) })
+          .id("dictate")
+
+          if sending {
+            HStack(spacing: 5) {
+              ProgressView().controlSize(.mini)
+              Text("Sending…").font(OC.meta(10)).foregroundStyle(OC.weak)
+            }
+          }
+          if let error {
+            Text(error).font(OC.meta(10)).foregroundStyle(OC.danger)
           }
         }
-        if let error {
-          Text(error).font(OC.meta(10)).foregroundStyle(OC.danger)
-        }
+        .padding(.horizontal, 2)
       }
-      .padding(.horizontal, 2)
+      .onAppear {
+        #if DEBUG
+        // Promo capture: bring the dictation row into frame.
+        if Demo.screen == "reply" {
+          Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation(nil) { proxy.scrollTo("dictate", anchor: .center) }
+          }
+        }
+        #endif
+      }
     }
     .background(OC.canvas)
   }
-
   private func send(_ text: String) {
     guard !sending else { return }
     sending = true

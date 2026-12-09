@@ -30,7 +30,10 @@ enum Demo {
 
   static var screen: String? {
     #if DEBUG
-    UserDefaults.standard.string(forKey: "OC_DEMO_SCREEN") ?? ProcessInfo.processInfo.environment["OC_DEMO_SCREEN"]
+    // The environment wins: a value left in defaults from an earlier run is
+    // sticky and makes capture loops unreliable.
+    ProcessInfo.processInfo.environment["OC_DEMO_SCREEN"]
+      ?? UserDefaults.standard.string(forKey: "OC_DEMO_SCREEN")
     #else
     nil
     #endif

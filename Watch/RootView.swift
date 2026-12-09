@@ -34,6 +34,16 @@ struct RootView: View {
       let demo = Demo.screen
       if path.isEmpty, demo == "session", let snapshot = model.needsYou.first ?? model.snapshots.first {
         path.append(snapshot)
+      } else if path.isEmpty, demo == "multi",
+                let snapshot = model.snapshots.first(where: { candidate in
+                  candidate.forms.contains { form in
+                    (form.fields ?? []).contains { $0.type == "multiselect" }
+                  }
+                }) {
+        path.append(snapshot)
+      } else if path.isEmpty, demo == "reply",
+                let snapshot = model.snapshots.first(where: { !$0.needsYou }) {
+        path.append(snapshot)
       } else if path.isEmpty, demo == "form", model.snapshots.count > 1 {
         path.append(model.snapshots[1])
       } else if path.isEmpty, demo == "actions",

@@ -67,6 +67,13 @@ final class AccentStore {
   private(set) var hex: String
 
   private init() {
+    #if DEBUG
+    if let forced = ProcessInfo.processInfo.environment["OC_ACCENT"], !forced.isEmpty {
+      // Screenshot and promo captures must not depend on leftover prefs.
+      hex = forced.uppercased()
+      return
+    }
+    #endif
     hex = AccentTheme.hex
   }
 

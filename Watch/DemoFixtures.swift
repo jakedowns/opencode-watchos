@@ -38,6 +38,16 @@ enum DemoFixtures {
       model: nil,
       agent: "build"
     )
+    let checks = SessionSummary(
+      id: "ses_demo_checks",
+      title: "Nightly checks",
+      parentID: nil,
+      time: .init(created: ago(75), updated: ago(11), busy: ago(11), idle: nil),
+      outcome: nil,
+      location: .init(directory: "/Users/you/Projects/acme-api"),
+      model: nil,
+      agent: "build"
+    )
     let checkout = SessionSummary(
       id: "ses_demo_checkout",
       title: "Fix flaky checkout test",
@@ -72,12 +82,35 @@ enum DemoFixtures {
             id: "frm_demo_billing", sessionID: billing.id, title: "Deploy",
             fields: [
               FormField(
-                key: "q0", type: "string", title: "Deploy target",
-                description: "Which environment should I deploy to?",
+                key: "q0", type: "string", title: nil,
+                description: "Where should I deploy?",
                 required: true,
                 options: [
-                  FormOption(value: "staging", label: "Staging", description: "Deploy to the staging environment"),
-                  FormOption(value: "production", label: "Production", description: "Deploy to production"),
+                  FormOption(value: "staging", label: "Staging", description: nil),
+                  FormOption(value: "production", label: "Production", description: nil),
+                ]
+              )
+            ]
+          )
+        ]
+      ),
+      SessionSnapshot(
+        session: checks,
+        state: .needsYou,
+        preview: "The suite is queued. Tell me which checks to run before I start.",
+        userPreview: "Run the nightly checks before I merge.",
+        forms: [
+          FormRequest(
+            id: "frm_demo_checks", sessionID: checks.id, title: "Checks",
+            fields: [
+              FormField(
+                key: "q0", type: "multiselect", title: nil,
+                description: "Which checks to run?",
+                required: true,
+                options: [
+                  FormOption(value: "lint", label: "Lint", description: nil),
+                  FormOption(value: "tests", label: "Unit tests", description: nil),
+                  FormOption(value: "types", label: "Typecheck", description: nil),
                 ]
               )
             ]
