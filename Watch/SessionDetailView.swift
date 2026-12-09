@@ -71,6 +71,20 @@ struct SessionDetailView: View {
       if Demo.screen == "reply" { showReply = true }
       #endif
     }
+    .onAppear {
+      #if DEBUG
+      // Promo recording: a real, smooth scroll from the header to the submit.
+      if Demo.screen == "multi",
+         ProcessInfo.processInfo.environment["OC_DEMO_SCROLL"] != nil {
+        Task {
+          try? await Task.sleep(for: .milliseconds(1200))
+          withAnimation(.easeInOut(duration: 2.2)) {
+            proxy.scrollTo("submit", anchor: .bottom)
+          }
+        }
+      }
+      #endif
+    }
     }
     .sheet(isPresented: $showReply) {
       ReplySheet(model: model, snapshot: snapshot)
@@ -498,6 +512,17 @@ struct FormCard: View {
       #if DEBUG
       // Promo capture: show the multi-select filling in.
       if Demo.screen == "multi",
+         ProcessInfo.processInfo.environment["OC_DEMO_CHECKS"] == "animate",
+         let field = fields.first(where: { $0.type == "multiselect" }),
+         let options = field.choiceOptions {
+        let values = options.prefix(2).map(\.value)
+        Task {
+          for (index, value) in values.enumerated() {
+            try? await Task.sleep(for: .milliseconds(index == 0 ? 1400 : 700))
+            multi[field.key, default: []].insert(value)
+          }
+        }
+      } else if Demo.screen == "multi",
          let raw = ProcessInfo.processInfo.environment["OC_DEMO_CHECKS"],
          let count = Int(raw), count > 0,
          let field = fields.first(where: { $0.type == "multiselect" }),
@@ -695,9 +720,12 @@ struct ReplySheet: View {
         #if DEBUG
         // Promo capture: bring the dictation row into frame.
         if Demo.screen == "reply" {
+          let animated = ProcessInfo.processInfo.environment["OC_DEMO_SCROLL"] != nil
           Task {
-            try? await Task.sleep(for: .milliseconds(350))
-            withAnimation(nil) { proxy.scrollTo("dictate", anchor: .center) }
+            try? await Task.sleep(for: .milliseconds(animated ? 1200 : 350))
+            withAnimation(animated ? .easeInOut(duration: 1.3) : nil) {
+              proxy.scrollTo("dictate", anchor: .center)
+            }
           }
         }
         #endif

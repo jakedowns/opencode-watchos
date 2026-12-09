@@ -5,7 +5,10 @@ import Foundation
 enum Demo {
   static var value: String? {
     #if DEBUG
-    UserDefaults.standard.string(forKey: "OC_DEMO") ?? ProcessInfo.processInfo.environment["OC_DEMO"]
+    // Environment first, like screen: a value left in defaults is sticky and
+    // makes captures and recordings unreliable.
+    ProcessInfo.processInfo.environment["OC_DEMO"]
+      ?? UserDefaults.standard.string(forKey: "OC_DEMO")
     #else
     nil
     #endif
