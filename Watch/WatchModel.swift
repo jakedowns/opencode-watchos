@@ -479,6 +479,17 @@ final class WatchModel {
 
   // MARK: Actions
 
+  /// Tells the Mac the Watch is awake. Its own reply arrives moments later, so
+  /// a fresh handshake is how the Mac knows an answer came from the wrist
+  /// rather than the desktop. Opening the app also ends a desktop quiet window.
+  /// Fire-and-forget: the action itself must not wait on this.
+  func markSeen(opening: Bool, using api: OpenCodeAPI? = nil) {
+    guard let api = api ?? self.api ?? config.map({ OpenCodeAPI(config: $0) }) else { return }
+    Task(priority: .utility) {
+      try? await api.watchPushSeen(opening: opening)
+    }
+  }
+
   /// Actions can be tapped from cached state before the first refresh finishes.
   /// That used to leave `api` nil, so the tap did nothing at all.
   private func client() async -> OpenCodeAPI? {
@@ -494,6 +505,7 @@ final class WatchModel {
       errorText = "Not connected yet. Pull down to refresh."
       return
     }
+    markSeen(opening: false, using: api)
     actionInFlight = permission.id
     defer { actionInFlight = nil }
     do {
@@ -533,6 +545,7 @@ final class WatchModel {
       errorText = "Not connected yet. Pull down to refresh."
       return
     }
+    markSeen(opening: false, using: api)
     actionInFlight = form.id
     defer { actionInFlight = nil }
     do {
@@ -672,13 +685,21 @@ final class WatchModel {
     }
   }
 
-  func send(_ text: String, to session: SessionSummary) async -> Bool {
-    guard let api, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-    WatchEventLog.trace("reply send")
+  func send(_ text: String, attachment: OpenCodeAPI.PromptAttachment? = nil, to session: SessionSummary) async -> Bool {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    // A sketch on its own is a complete message; the server takes an empty
+    // text field when a file is attached.
+    guard let api, !trimmed.isEmpty || attachment != nil else { return false }
+    markSeen(opening: false, using: api)
+    WatchEventLog.trace(attachment == nil ? "reply send" : "reply send image")
     actionInFlight = session.id
     defer { actionInFlight = nil }
     do {
-      try await api.prompt(sessionID: session.id, text: text)
+      try await api.prompt(
+        sessionID: session.id,
+        text: trimmed,
+        attachments: attachment.map { [$0] } ?? []
+      )
       WatchEventLog.trace("reply ok")
       WKInterfaceDevice.current().play(.success)
       await refresh(force: true)

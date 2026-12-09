@@ -21,6 +21,8 @@ final class PhoneModel {
   var watchEvents: [WatchEvent] = []
   var pushToken: String? = UserDefaults.standard.string(forKey: "watch.push.token")
   var notificationsEnabled: Bool = UserDefaults.standard.object(forKey: "watch.push.enabled") as? Bool ?? true
+  /// While the Mac is quiet after a desktop reply, the card says until when.
+  var quietUntil: Date?
   var notificationsBusy = false
   var notificationsError: String?
   var testPushBusy = false
@@ -264,9 +266,10 @@ final class PhoneModel {
 
   private func loadNotificationsState() async {
     guard let config else { return }
-    if let enabled = try? await OpenCodeAPI(config: config).watchPushStatus() {
-      notificationsEnabled = enabled
-      UserDefaults.standard.set(enabled, forKey: "watch.push.enabled")
+    if let status = try? await OpenCodeAPI(config: config).watchPushStatus() {
+      notificationsEnabled = status.enabled
+      quietUntil = status.quietUntil
+      UserDefaults.standard.set(status.enabled, forKey: "watch.push.enabled")
     }
   }
 

@@ -32,6 +32,9 @@ server or session data.
 - **Recent** — the last few sessions, with a cleaned preview of the newest message.
 - **Reply** — dictation or scribble, with quick replies ("Continue", "Looks good",
   "Try again"), delivered to the session's prompt endpoint.
+- **Sketch** — draw with a finger in the reply sheet and send it as a PNG; the
+  Watch has no camera or photo picker, so a sketch is the one image it can make
+  on its own.
 - **New session** — pick a recent project, dictate what to do, and the agent starts
   immediately.
 - **Stop** — interrupt a running session.
@@ -158,7 +161,8 @@ opens one directly.
 - `GET /api/form?location[directory]=…`
 - `POST /api/session/{id}/permission/{requestID}/reply` — `{"decision":"once|always|reject"}`
 - `POST /api/session/{id}/form/{formID}/reply` — `{"answer":{…}}`
-- `POST /api/session/{id}/prompt` — `{"id":"msg_…","text":"…"}`
+- `POST /api/session/{id}/prompt` — `{"id":"msg_…","text":"…"}`, plus
+  `"files":[{"uri":"data:image/png;base64,…","name":"sketch.png"}]` for a sketch
 - `POST /api/session/{id}/interrupt?resume=true`
 - `GET /auth/connect/{code}` — single-use pairing redemption
 
@@ -233,6 +237,9 @@ still has it).
   otherwise the Watch falls back to direct cellular.
 - **One server**, no multi-server switcher.
 - **Text input** is dictation/scribble through watchOS's own entry sheet.
+- **Images** go one way, and only as a sketch: watchOS has no photo library picker
+  (`PHPickerViewController` and `UIImagePickerController` are
+  `API_UNAVAILABLE(watchos)`), no PencilKit, and no camera access from an app.
 - Rich tool output, diffs and attachments are not rendered; the Watch shows the
   agent's prose and one-line tool status.
 - WatchConnectivity needs the phone app and the embedded Watch app to be installed

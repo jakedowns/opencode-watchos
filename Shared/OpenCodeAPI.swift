@@ -205,16 +205,33 @@ struct OpenCodeAPI: Sendable {
 
   // MARK: Push switch
 
-  func watchPushStatus() async throws -> Bool {
+  func watchPushStatus() async throws -> WatchPushStatus {
     struct Reply: Decodable {
-      struct Output: Decodable { var enabled: Bool }
+      struct Output: Decodable { var enabled: Bool; var quietUntil: Double? }
       var output: Output
     }
     struct Empty: Encodable {}
     struct Body: Encodable { var input: Empty }
     let body = try JSONEncoder().encode(Body(input: Empty()))
     let reply: Reply = try await decoded("/api/rpc/watch-push/getStatus", method: "POST", body: body, timeout: 10)
-    return reply.output.enabled
+    return WatchPushStatus(
+      enabled: reply.output.enabled,
+      quietUntil: reply.output.quietUntil.map { Date(timeIntervalSince1970: $0 / 1000) }
+    )
+  }
+
+  /// Tells the Mac the Watch is awake, so a reply that follows can be
+  /// attributed to the wrist. `opening` also ends the quiet window that a
+  /// reply on the desktop started.
+  func watchPushSeen(opening: Bool) async throws {
+    struct Input: Encodable { var opening: Bool }
+    struct Body: Encodable { var input: Input }
+    struct Reply: Decodable {
+      struct Output: Decodable { var at: Double; var quietUntil: Double? }
+      var output: Output
+    }
+    let body = try JSONEncoder().encode(Body(input: Input(opening: opening)))
+    let _: Reply = try await decoded("/api/rpc/watch-push/seen", method: "POST", body: body, timeout: 10)
   }
 
   func setWatchPush(enabled: Bool) async throws -> Bool {
@@ -280,11 +297,40 @@ struct OpenCodeAPI: Sendable {
     return location?.directory
   }
 
+  /// One file travelling with a prompt. The server takes it inline as a
+  /// `data:` URL (`PromptInput.FileAttachment.uri`, up to 20 MB), so nothing
+  /// has to be uploaded first and the Watch needs no phone.
+  struct PromptAttachment: Sendable, Equatable {
+    var data: Data
+    var mime: String
+    var name: String
+
+    init(data: Data, mime: String = "image/png", name: String = "sketch.png") {
+      self.data = data
+      self.mime = mime
+      self.name = name
+    }
+  }
+
   @discardableResult
-  func prompt(sessionID: String, text: String) async throws -> String {
+  func prompt(sessionID: String, text: String, attachments: [PromptAttachment] = []) async throws -> String {
     let id = "msg_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-    let body = try Self.emptyBody(["id": id, "text": text])
-    _ = try await send(request(try url(path: "/api/session/\(sessionID)/prompt"), method: "POST", body: body, timeout: 30))
+    var body: [String: Any] = ["id": id, "text": text]
+    if !attachments.isEmpty {
+      body["files"] = attachments.map { attachment in
+        [
+          "uri": "data:\(attachment.mime);base64,\(attachment.data.base64EncodedString())",
+          "name": attachment.name,
+        ]
+      }
+    }
+    _ = try await send(request(
+      try url(path: "/api/session/\(sessionID)/prompt"),
+      method: "POST",
+      body: try Self.emptyBody(body),
+      // An image rides inside the body; give a slow link room to finish it.
+      timeout: attachments.isEmpty ? 30 : 60
+    ))
     return id
   }
 
@@ -410,6 +456,12 @@ enum PairingLink {
   }
 }
 
+
+struct WatchPushStatus: Sendable, Equatable {
+  var enabled: Bool
+  /// When the Mac stops staying quiet after a desktop reply, if it is quiet.
+  var quietUntil: Date?
+}
 
 struct DataEnvelope<T: Decodable & Sendable>: Decodable, Sendable {
   var data: T

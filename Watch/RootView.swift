@@ -41,11 +41,18 @@ struct RootView: View {
                   }
                 }) {
         path.append(snapshot)
-      } else if path.isEmpty, demo == "reply",
+      } else if path.isEmpty, demo == "reply" || demo == "sketch" || demo == "attach",
                 let snapshot = model.snapshots.first(where: { !$0.needsYou }) {
         path.append(snapshot)
-      } else if path.isEmpty, demo == "form", model.snapshots.count > 1 {
-        path.append(model.snapshots[1])
+      } else if path.isEmpty, demo == "form",
+                let snapshot = model.snapshots.first(where: { candidate in
+                  candidate.forms.contains { form in
+                    (form.fields ?? []).contains { field in
+                      field.type == "string" && (field.options?.isEmpty == false)
+                    }
+                  }
+                }) {
+        path.append(snapshot)
       } else if path.isEmpty, demo == "actions",
                 let source = model.snapshots.first(where: { !$0.needsYou }) {
         // A bare detail screen, so the action buttons are on screen for a shot.
@@ -70,6 +77,7 @@ struct RootView: View {
     }
     .onChange(of: scenePhase) { _, phase in
       guard phase == .active else { return }
+      model.markSeen(opening: true)
       Task { await model.refresh(force: true) }
     }
     .onReceive(NotificationCenter.default.publisher(for: .openCodeConfigChanged)) { _ in
@@ -92,7 +100,10 @@ struct RootView: View {
     .onReceive(NotificationCenter.default.publisher(for: .openCodeSessionRequested)) { _ in
       openRoutedSession()
     }
-    .onAppear { openRoutedSession() }
+    .onAppear {
+      model.markSeen(opening: true)
+      openRoutedSession()
+    }
   }
 
   private func openRoutedSession() {

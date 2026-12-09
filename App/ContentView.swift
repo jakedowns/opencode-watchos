@@ -225,6 +225,13 @@ struct ContentView: View {
       .tint(OCPhone.accent)
       .disabled(model.notificationsBusy)
 
+      if let quietUntil = model.quietUntil, quietUntil > Date() {
+        Text("Quiet until \(quietUntil.formatted(date: .omitted, time: .shortened)) while you’re at the Mac")
+          .font(.system(size: 12))
+          .foregroundStyle(OCPhone.dim)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+
       if let error = model.notificationsError {
         Text(error).font(.system(size: 12)).foregroundStyle(OCPhone.danger)
       }

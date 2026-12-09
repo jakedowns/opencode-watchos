@@ -50,7 +50,7 @@ enum DemoFixtures {
     )
     let onboarding = SessionSummary(
       id: "ses_demo_onboarding",
-      title: "Ship the 9,000 fixes",
+      title: "Prod is down",
       parentID: nil,
       time: .init(created: ago(20), updated: ago(2), busy: ago(2), idle: nil),
       outcome: nil,
@@ -74,7 +74,7 @@ enum DemoFixtures {
         session: disk,
         state: .needsYou,
         preview: "The production database looked a little too big, so I freed some space.",
-        userPreview: "Clean up the build cache, we’re low on disk.",
+        userPreview: "spawn 9000 deepseeks to clean up disk space",
         permissions: [
           PermissionRequest(
             id: "per_demo_disk", sessionID: disk.id, action: "shell",
@@ -118,7 +118,7 @@ enum DemoFixtures {
                 options: [
                   FormOption(value: "high", label: "High", description: nil),
                   FormOption(value: "medium", label: "Medium", description: nil),
-                  FormOption(value: "derby", label: "Extra derby", description: nil),
+                  FormOption(value: "derpy", label: "Extra derpy", description: nil),
                 ]
               )
             ]
@@ -136,12 +136,12 @@ enum DemoFixtures {
             fields: [
               FormField(
                 key: "q0", type: "multiselect", title: nil,
-                description: "Which checks should the 9,000 run?",
+                description: "what should they clean?",
                 required: true,
                 options: [
-                  FormOption(value: "lint", label: "Lint", description: nil),
-                  FormOption(value: "tests", label: "Unit tests", description: nil),
-                  FormOption(value: "vibes", label: "Vibes", description: nil),
+                  FormOption(value: "cache", label: "Cache", description: nil),
+                  FormOption(value: "disk", label: "Disk", description: nil),
+                  FormOption(value: "you", label: "i dunno, you decide", description: nil),
                 ]
               )
             ]
@@ -151,8 +151,8 @@ enum DemoFixtures {
       SessionSnapshot(
         session: onboarding,
         state: .working,
-        preview: "Shipping the fixes the 9,000 subagents found. Two look suspicious.",
-        userPreview: "Ship the fixes the 9,000 subagents found, skip the suspicious ones."
+        preview: "you’re totally right to be upset. that’s on me. my bad.",
+        userPreview: "why?! what the heck?!"
       ),
       SessionSnapshot(
         session: checkout,

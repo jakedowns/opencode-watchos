@@ -1,4 +1,6 @@
+import ImageIO
 import SwiftUI
+import UIKit
 
 struct SessionDetailView: View {
   let sessionID: String
@@ -68,7 +70,9 @@ struct SessionDetailView: View {
       .task { await model.loadPreview(for: sessionID) }
     .onAppear {
       #if DEBUG
-      if Demo.screen == "reply" { showReply = true }
+      if Demo.screen == "reply" || Demo.screen == "sketch" || Demo.screen == "attach" {
+        showReply = true
+      }
       #endif
     }
     .onAppear {
@@ -686,10 +690,31 @@ struct ReplySheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var sending = false
   @State private var error: String?
+  @State private var attachment: OpenCodeAPI.PromptAttachment?
+  @State private var drawing = false
 
   private let quick: [String] = ["Continue", "Looks good", "Try again"]
 
   var body: some View {
+    Group {
+      if drawing {
+        // A full screen cover presented from inside a sheet tears the stack
+        // down on watchOS, so the pad replaces the reply list in place.
+        SketchPad(
+          onUse: { data in
+            attachment = OpenCodeAPI.PromptAttachment(data: data)
+            drawing = false
+          },
+          onCancel: { drawing = false }
+        )
+      } else {
+        replyList
+      }
+    }
+    .background(OC.canvas)
+  }
+
+  private var replyList: some View {
     ScrollViewReader { proxy in
       ScrollView {
         VStack(alignment: .leading, spacing: 8) {
@@ -715,10 +740,13 @@ struct ReplySheet: View {
               .disabled(sending)
           }
 
+          attachRow
+
           if sending {
             HStack(spacing: 5) {
               ProgressView().controlSize(.mini)
-              Text("Sending…").font(OC.meta(10)).foregroundStyle(OC.weak)
+              Text(attachment == nil ? "Sending…" : "Sending image…")
+                .font(OC.meta(10)).foregroundStyle(OC.weak)
             }
           }
           if let error {
@@ -739,19 +767,313 @@ struct ReplySheet: View {
             }
           }
         }
+        // Capture the two attach states without touching a server.
+        if Demo.screen == "attach", attachment == nil {
+          attachment = SketchPad.previewAttachment()
+          Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            withAnimation(nil) { proxy.scrollTo("attached", anchor: .bottom) }
+          }
+        }
+        if Demo.screen == "sketch" { drawing = true }
         #endif
       }
     }
-    .background(OC.canvas)
   }
+
+  /// The Watch has no camera and no photo library, so a doodle is the one
+  /// image it can make on its own. It travels as a PNG in the prompt.
+  @ViewBuilder private var attachRow: some View {
+    Button {
+      drawing = true
+    } label: {
+      HStack(spacing: 5) {
+        Image(systemName: "scribble").font(.system(size: 11))
+        Text(attachment == nil ? "Draw an image" : "Redraw").font(OC.meta(11))
+      }
+      .frame(maxWidth: .infinity)
+      .padding(.vertical, 2)
+    }
+    .buttonStyle(.bordered)
+    .disabled(sending)
+    .id("attach")
+
+    if let attachment, let image = UIImage(data: attachment.data) {
+      HStack(spacing: 7) {
+        Image(uiImage: image)
+          .resizable()
+          .scaledToFill()
+          .frame(width: 36, height: 36)
+          .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        VStack(alignment: .leading, spacing: 1) {
+          Text("Sketch").font(OC.meta(10)).foregroundStyle(OC.text)
+          Text(SketchPad.sizeLabel(attachment.data.count))
+            .font(OC.meta(9)).foregroundStyle(OC.weak)
+        }
+        Spacer(minLength: 0)
+        Button {
+          self.attachment = nil
+        } label: {
+          Image(systemName: "xmark.circle.fill")
+            .font(.system(size: 13))
+            .foregroundStyle(OC.dim)
+        }
+        .buttonStyle(.plain)
+        .disabled(sending)
+      }
+      .ocCard()
+      .id("attached")
+    }
+  }
+
   private func send(_ text: String) {
     guard !sending else { return }
+    let image = attachment
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || image != nil else { return }
     sending = true
     error = nil
     Task {
-      let ok = await model.send(text, to: snapshot.session)
+      let ok = await model.send(text, attachment: image, to: snapshot.session)
       sending = false
       if ok { dismiss() } else { error = model.errorText ?? "Couldn’t send that message" }
     }
+  }
+}
+
+/// A finger-drawn sketch, rasterised to PNG. The Watch offers no photo picker
+/// (`PHPickerViewController` and `UIImagePickerController` are
+/// `API_UNAVAILABLE(watchos)`) and no PencilKit, so this is the only image a
+/// watch can produce by itself.
+struct SketchPad: View {
+  var onUse: (Data) -> Void
+  var onCancel: () -> Void
+  @State private var strokes: [SketchStroke] = []
+  @State private var live: [CGPoint] = []
+  @State private var canvas: CGSize = .zero
+  @State private var failed = false
+
+  var body: some View {
+    VStack(spacing: 7) {
+      HStack(spacing: 4) {
+        Button {
+          onCancel()
+        } label: {
+          Image(systemName: "xmark")
+            .font(.system(size: 11, weight: .semibold))
+            .frame(width: 28, height: 24)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(OC.weak)
+
+        Spacer(minLength: 0)
+        Text("Sketch").font(OC.meta(10)).foregroundStyle(OC.weak)
+        Spacer(minLength: 0)
+
+        Button {
+          strokes.removeAll()
+          live = []
+        } label: {
+          Image(systemName: "arrow.uturn.backward")
+            .font(.system(size: 11, weight: .semibold))
+            .frame(width: 28, height: 24)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(strokes.isEmpty ? OC.dim : OC.weak)
+        .disabled(strokes.isEmpty)
+      }
+
+      GeometryReader { geometry in
+        ZStack {
+          Canvas { context, size in
+            for stroke in strokes { stroke.draw(in: context, size: size) }
+            if !live.isEmpty { SketchStroke(points: live).draw(in: context, size: size) }
+          }
+          .contentShape(Rectangle())
+          .gesture(
+            DragGesture(minimumDistance: 0)
+              .onChanged { value in
+                guard canvas.width > 1, canvas.height > 1 else { return }
+                // Normalised, so the sketch survives a layout change.
+                live.append(CGPoint(
+                  x: min(max(value.location.x / canvas.width, 0), 1),
+                  y: min(max(value.location.y / canvas.height, 0), 1)
+                ))
+              }
+              .onEnded { _ in
+                if !live.isEmpty { strokes.append(SketchStroke(points: live)) }
+                live = []
+                failed = false
+              }
+          )
+
+          if strokes.isEmpty && live.isEmpty {
+            Text("Draw with your finger")
+              .font(OC.meta(10))
+              .foregroundStyle(OC.dim)
+              .allowsHitTesting(false)
+          }
+        }
+        .background(OC.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+          RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(OC.border, lineWidth: 1)
+        )
+        // Geometry is zero at first appearance, so size arrives as it lays out.
+        .onChange(of: geometry.size, initial: true) { _, size in
+          canvas = size
+          #if DEBUG
+          if Demo.screen == "sketch", strokes.isEmpty {
+            strokes = SketchPad.sampleStrokes()
+          }
+          #endif
+        }
+      }
+
+      Button {
+        use()
+      } label: {
+        Text(strokes.isEmpty ? "Draw something first" : "Use image")
+          .font(OC.meta(11))
+      }
+      .buttonStyle(OCCapsuleButtonStyle(
+        fill: strokes.isEmpty ? OC.surfaceHigh : OC.accent,
+        text: strokes.isEmpty ? OC.dim : .black,
+        verticalPadding: 7
+      ))
+      .disabled(strokes.isEmpty)
+
+      if failed {
+        Text("Couldn’t make the image").font(OC.meta(9)).foregroundStyle(OC.danger)
+      }
+    }
+    .padding(.horizontal, 2)
+    .padding(.bottom, 2)
+    .background(OC.canvas)
+  }
+
+  private func use() {
+    guard let data = SketchPad.png(from: strokes, size: canvas) else {
+      failed = true
+      return
+    }
+    onUse(data)
+  }
+
+  static func sizeLabel(_ bytes: Int) -> String {
+    bytes < 1024 ? "\(bytes) B" : "\(Int((Double(bytes) / 1024).rounded())) KB"
+  }
+
+  /// Paints the same strokes the screen shows into a PNG. WatchOS has no
+  /// UIGraphicsImageRenderer, so this is a plain bitmap context encoded by
+  /// ImageIO. 2× keeps the ink crisp when the agent or the transcript scales
+  /// it up.
+  static func png(from strokes: [SketchStroke], size: CGSize) -> Data? {
+    guard size.width > 1, size.height > 1, !strokes.isEmpty else { return nil }
+    let scale: CGFloat = 2
+    let pixels = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+    guard let context = CGContext(
+      data: nil,
+      width: Int(pixels.width),
+      height: Int(pixels.height),
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+    context.scaleBy(x: scale, y: scale)
+    // CGContext starts bottom-left; strokes arrive in view coordinates.
+    context.translateBy(x: 0, y: size.height)
+    context.scaleBy(x: 1, y: -1)
+    context.setFillColor(CGColor(red: 0.113, green: 0.113, blue: 0.113, alpha: 1))
+    context.fill(CGRect(origin: .zero, size: size))
+    context.setLineCap(.round)
+    context.setLineJoin(.round)
+    context.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    context.setLineWidth(3)
+    for stroke in strokes {
+      guard let first = stroke.points.first else { continue }
+      if stroke.points.count == 1 {
+        let centre = stroke.point(first, in: size)
+        context.fillEllipse(in: CGRect(x: centre.x - 1.5, y: centre.y - 1.5, width: 3, height: 3))
+        continue
+      }
+      let path = CGMutablePath()
+      path.move(to: stroke.point(first, in: size))
+      for point in stroke.points.dropFirst() { path.addLine(to: stroke.point(point, in: size)) }
+      context.addPath(path)
+      context.strokePath()
+    }
+    guard let image = context.makeImage() else { return nil }
+    let data = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(destination, image, nil)
+    guard CGImageDestinationFinalize(destination) else { return nil }
+    return data as Data
+  }
+
+  #if DEBUG
+  static func previewAttachment() -> OpenCodeAPI.PromptAttachment? {
+    let size = CGSize(width: 160, height: 150)
+    guard let data = png(from: sampleStrokes(), size: size) else { return nil }
+    return OpenCodeAPI.PromptAttachment(data: data)
+  }
+
+  /// A small doodle for captures: a wave inside a box, with an arrow under it.
+  static func sampleStrokes() -> [SketchStroke] {
+    var wave: [CGPoint] = []
+    for index in 0...48 {
+      let t = Double(index) / 48
+      wave.append(CGPoint(x: 0.16 + 0.68 * t, y: 0.40 + 0.10 * sin(t * .pi * 3)))
+    }
+    let box = [
+      CGPoint(x: 0.22, y: 0.26),
+      CGPoint(x: 0.78, y: 0.26),
+      CGPoint(x: 0.78, y: 0.60),
+      CGPoint(x: 0.22, y: 0.60),
+      CGPoint(x: 0.22, y: 0.26),
+    ]
+    var arrow: [CGPoint] = []
+    for index in 0...20 {
+      let t = Double(index) / 20
+      arrow.append(CGPoint(x: 0.34 + 0.32 * t, y: 0.82 - 0.04 * t))
+    }
+    arrow.append(CGPoint(x: 0.60, y: 0.72))
+    arrow.append(CGPoint(x: 0.66, y: 0.78))
+    return [SketchStroke(points: wave), SketchStroke(points: box), SketchStroke(points: arrow)]
+  }
+  #endif
+}
+
+/// Points are normalised to 0…1 of the pad, so a sketch keeps its shape when
+/// the canvas is laid out again.
+struct SketchStroke: Identifiable, Equatable {
+  let id = UUID()
+  var points: [CGPoint]
+
+  func point(_ point: CGPoint, in size: CGSize) -> CGPoint {
+    CGPoint(x: point.x * size.width, y: point.y * size.height)
+  }
+
+  func path(in size: CGSize) -> Path {
+    var path = Path()
+    guard let first = points.first else { return path }
+    if points.count == 1 {
+      let centre = point(first, in: size)
+      path.addEllipse(in: CGRect(x: centre.x - 1.5, y: centre.y - 1.5, width: 3, height: 3))
+      return path
+    }
+    path.move(to: point(first, in: size))
+    for point in points.dropFirst() { path.addLine(to: self.point(point, in: size)) }
+    return path
+  }
+
+  func draw(in context: GraphicsContext, size: CGSize) {
+    context.stroke(
+      path(in: size),
+      with: .color(.white),
+      style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
+    )
   }
 }
