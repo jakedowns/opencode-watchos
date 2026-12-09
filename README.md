@@ -150,6 +150,19 @@ opens one directly.
 | `WatchWidgets/` | WidgetKit complication + Smart Stack extension (cache-only) |
 | `App/WatchLogView.swift` | iPhone review/share/clear for Watch failures |
 | `project.yml` | XcodeGen project (three targets; Watch app and widget are embedded in the iPhone app) |
+| `Shared/Fonts/` | OpenMono, the typeface both apps are set in (SIL OFL, `OFL.txt` alongside) |
+| `Shared/OpenMonoFont.swift` | Registers the bundled faces at launch, before the first view is built |
+
+### Type
+
+Both apps are set in **OpenMono**, Anomaly's Iosevka build — the face OpenCode
+itself uses: a wider cell, a dotted zero, a serifed i and l. It ships as five
+static TTFs under the SIL Open Font License; the generated Info.plist can't
+carry a font array, so `OpenMonoFont.register()` runs in each app's `init`.
+
+The OpenWatch wordmark is a sibling of the OpenCode one, cut on the same grid:
+4x7 modules of 120 units, one module of stroke, no curves and no diagonals.
+`w` takes five modules, because two valleys don't fit in four without a diagonal.
 
 ### Endpoints used
 
