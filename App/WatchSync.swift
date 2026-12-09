@@ -13,7 +13,7 @@ struct WatchState: Equatable, Sendable {
     if !supported { return "WatchConnectivity isn’t available here" }
     if let activationError { return activationError }
     if !paired { return "No Apple Watch paired to this iPhone" }
-    if !installed { return "Install OpenCode on your Watch" }
+    if !installed { return "Install OpenWatch on your Watch" }
     if reachable { return "Watch is connected" }
     return "Watch will sync when it’s nearby"
   }

@@ -74,7 +74,7 @@ struct ContentView: View {
           Text(">_").font(OCPhone.mono(17, weight: .heavy)).foregroundStyle(OCPhone.accent)
         }
         .frame(width: 44, height: 44)
-        Text("OpenCode").font(OCPhone.mono(19)).foregroundStyle(OCPhone.text)
+        Text("OpenWatch").font(OCPhone.mono(19)).foregroundStyle(OCPhone.text)
         Spacer()
       }
       Text("Your sessions, on your wrist.")
@@ -452,7 +452,7 @@ struct ContentView: View {
         .font(.system(size: 12))
         .foregroundStyle(OCPhone.dim)
         .fixedSize(horizontal: false, vertical: true)
-      Text("OpenCode \(AppBuild.display)")
+      Text("OpenWatch \(AppBuild.display)")
         .font(OCPhone.mono(10, weight: .regular))
         .foregroundStyle(OCPhone.dim)
         .padding(.top, 4)

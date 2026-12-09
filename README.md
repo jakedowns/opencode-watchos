@@ -1,6 +1,6 @@
-# OpenCode for Apple Watch
+# OpenWatch
 
-A small, native watchOS client for [OpenCode](https://opencode.ai): see what your
+OpenWatch is a small, native watchOS client for [OpenCode](https://opencode.ai): see what your
 agents are doing, approve tools, answer questions and reply from your wrist.
 
 An iPhone companion app pairs once (QR scan or pasted link) and hands the server
@@ -192,11 +192,11 @@ xcodebuild -project OCWatch.xcodeproj -scheme OCWatchPhone \
   -destination 'platform=iOS,id=<iphone-udid>' -allowProvisioningUpdates build
 
 xcrun devicectl device install app --device <iphone-udid> \
-  build/Build/Products/Debug-iphoneos/'OpenCode Watch.app'
+  build/Build/Products/Debug-iphoneos/OpenWatch.app
 
 # The Watch app can be pushed directly when the bridge is slow:
 xcrun devicectl device install app --device <watch-udid> \
-  build/Build/Products/Debug-iphoneos/'OpenCode Watch.app'/Watch/OCWatch.app
+  build/Build/Products/Debug-iphoneos/OpenWatch.app/Watch/OCWatch.app
 ```
 
 Developer Mode must be on for the Watch (Settings → Privacy & Security). The Watch

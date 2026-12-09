@@ -162,7 +162,7 @@ final class PhoneModel {
     guard let restored = await sync.requestConfig() else {
       restoreError = sync.state.reachable
         ? "The Watch didn’t hand over its setup. Try again."
-        : "Bring the Watch close and open OpenCode on it, then try again."
+        : "Bring the Watch close and open OpenWatch on it, then try again."
       return
     }
     adopt(restored, info: nil)

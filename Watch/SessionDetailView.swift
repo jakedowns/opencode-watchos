@@ -74,6 +74,16 @@ struct SessionDetailView: View {
     .onAppear {
       #if DEBUG
       // Promo recording: a real, smooth scroll from the header to the submit.
+      if Demo.screen == "session",
+         ProcessInfo.processInfo.environment["OC_DEMO_SCROLL"] != nil {
+        // Recording: let the permission land, then reveal the agent's reason.
+        Task {
+          try? await Task.sleep(for: .milliseconds(1600))
+          withAnimation(.easeInOut(duration: 1.2)) {
+            proxy.scrollTo("agent", anchor: .bottom)
+          }
+        }
+      }
       if Demo.screen == "multi",
          ProcessInfo.processInfo.environment["OC_DEMO_SCROLL"] != nil {
         Task {
@@ -164,6 +174,7 @@ struct SessionDetailView: View {
 
   private func messageCard(_ label: String, _ text: String) -> some View {
     MessageCard(label: label, text: text)
+      .id(label == "YOU" ? "you" : "agent")
   }
 }
 

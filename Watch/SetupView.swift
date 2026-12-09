@@ -15,7 +15,7 @@ struct SetupView: View {
         }
         .padding(.top, 4)
 
-        Text("OpenCode")
+        Text("OpenWatch")
           .font(OC.title(18))
           .foregroundStyle(OC.text)
 
