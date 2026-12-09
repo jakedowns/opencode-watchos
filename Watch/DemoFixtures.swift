@@ -8,6 +8,16 @@ enum DemoFixtures {
     let now = Date().timeIntervalSince1970 * 1000
     func ago(_ minutes: Double) -> Double { now - minutes * 60_000 }
 
+    let disk = SessionSummary(
+      id: "ses_demo_disk",
+      title: "Tidy up the disk",
+      parentID: nil,
+      time: .init(created: ago(30), updated: ago(0.5), busy: ago(0.5), idle: nil),
+      outcome: nil,
+      location: .init(directory: "/Users/you/Projects/acme-api"),
+      model: nil,
+      agent: "build"
+    )
     let auth = SessionSummary(
       id: "ses_demo_auth",
       title: "Refactor auth middleware",
@@ -20,7 +30,7 @@ enum DemoFixtures {
     )
     let billing = SessionSummary(
       id: "ses_demo_billing",
-      title: "Upgrade billing API",
+      title: "Thinking level",
       parentID: nil,
       time: .init(created: ago(61), updated: ago(6), busy: ago(6), idle: nil),
       outcome: nil,
@@ -28,23 +38,23 @@ enum DemoFixtures {
       model: nil,
       agent: "build"
     )
-    let onboarding = SessionSummary(
-      id: "ses_demo_onboarding",
-      title: "Polish onboarding copy",
-      parentID: nil,
-      time: .init(created: ago(20), updated: ago(2), busy: ago(2), idle: nil),
-      outcome: nil,
-      location: .init(directory: "/Users/you/Projects/acme-web"),
-      model: nil,
-      agent: "build"
-    )
     let checks = SessionSummary(
       id: "ses_demo_checks",
-      title: "Nightly checks",
+      title: "Review 9,000 diffs",
       parentID: nil,
       time: .init(created: ago(75), updated: ago(11), busy: ago(11), idle: nil),
       outcome: nil,
       location: .init(directory: "/Users/you/Projects/acme-api"),
+      model: nil,
+      agent: "build"
+    )
+    let onboarding = SessionSummary(
+      id: "ses_demo_onboarding",
+      title: "Ship the 9,000 fixes",
+      parentID: nil,
+      time: .init(created: ago(20), updated: ago(2), busy: ago(2), idle: nil),
+      outcome: nil,
+      location: .init(directory: "/Users/you/Projects/acme-web"),
       model: nil,
       agent: "build"
     )
@@ -61,40 +71,54 @@ enum DemoFixtures {
 
     return [
       SessionSnapshot(
+        session: disk,
+        state: .needsYou,
+        preview: "The production database looked a little too big, so I freed some space.",
+        userPreview: "Clean up the build cache, we’re low on disk.",
+        permissions: [
+          PermissionRequest(
+            id: "per_demo_disk", sessionID: disk.id, action: "shell",
+            resources: ["rm -rf /srv/prod.db"], save: ["rm *"]
+          )
+        ]
+      ),
+      SessionSnapshot(
         session: auth,
         state: .needsYou,
         preview: "Moved the session lookup into middleware. Two tests still fail on clock skew.",
         userPreview: "Move the session lookup into middleware and keep the API contract unchanged.",
         permissions: [
-          // `save` carries the glob patterns an "always" approval persists;
-          // the real server sends one per resource.
           PermissionRequest(
             id: "per_demo_auth", sessionID: auth.id, action: "shell",
             resources: [
               "git remote -v", "git branch --show-current", "echo $SHELL",
               "head -20 package.json", "awk '{print $1}' package.json",
-              "sort -u names.txt", "uniq -c list.txt",
+              "sort -u deps.txt", "uniq -c deps.txt",
             ],
-            save: ["git remote -v *", "git branch *", "echo *", "head *", "awk *", "sort *", "uniq *"]
+            save: [
+              "git remote -v *", "git branch *", "echo *", "head *",
+              "awk *", "sort *", "uniq *",
+            ]
           )
         ]
       ),
       SessionSnapshot(
         session: billing,
         state: .needsYou,
-        preview: "The invoice endpoint is wired up. Pick an environment and I’ll deploy it.",
-        userPreview: "Wire up the invoice endpoint and deploy it once the tests pass.",
+        preview: "Sure. What thinking level would you like to spawn your 9,000 DeepSeeks at?",
+        userPreview: "Spawn 9,000 DeepSeek subagents.",
         forms: [
           FormRequest(
-            id: "frm_demo_billing", sessionID: billing.id, title: "Deploy",
+            id: "frm_demo_billing", sessionID: billing.id, title: "Thinking level",
             fields: [
               FormField(
                 key: "q0", type: "string", title: nil,
-                description: "Where should I deploy?",
+                description: "At what thinking level should they run?",
                 required: true,
                 options: [
-                  FormOption(value: "staging", label: "Staging", description: nil),
-                  FormOption(value: "production", label: "Production", description: nil),
+                  FormOption(value: "high", label: "High", description: nil),
+                  FormOption(value: "medium", label: "Medium", description: nil),
+                  FormOption(value: "derby", label: "Extra derby", description: nil),
                 ]
               )
             ]
@@ -104,20 +128,20 @@ enum DemoFixtures {
       SessionSnapshot(
         session: checks,
         state: .needsYou,
-        preview: "The suite is queued. Tell me which checks to run before I start.",
-        userPreview: "Run the nightly checks before I merge.",
+        preview: "9,000 diffs ready. Tell me which checks to run before I start.",
+        userPreview: "Review the 9,000 diffs and tell me which ones actually matter.",
         forms: [
           FormRequest(
             id: "frm_demo_checks", sessionID: checks.id, title: "Checks",
             fields: [
               FormField(
                 key: "q0", type: "multiselect", title: nil,
-                description: "Which checks to run?",
+                description: "Which checks should the 9,000 run?",
                 required: true,
                 options: [
                   FormOption(value: "lint", label: "Lint", description: nil),
                   FormOption(value: "tests", label: "Unit tests", description: nil),
-                  FormOption(value: "types", label: "Typecheck", description: nil),
+                  FormOption(value: "vibes", label: "Vibes", description: nil),
                 ]
               )
             ]
@@ -127,8 +151,8 @@ enum DemoFixtures {
       SessionSnapshot(
         session: onboarding,
         state: .working,
-        preview: "Rewriting the empty state and the first-run checklist.",
-        userPreview: "Make the first-run copy warmer and simplify the empty state."
+        preview: "Shipping the fixes the 9,000 subagents found. Two look suspicious.",
+        userPreview: "Ship the fixes the 9,000 subagents found, skip the suspicious ones."
       ),
       SessionSnapshot(
         session: checkout,
