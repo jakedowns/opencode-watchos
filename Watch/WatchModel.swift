@@ -505,9 +505,19 @@ final class WatchModel {
     } catch let APIError.conflict(message) {
       // A repeat of a tap that already landed is not a failure.
       WKInterfaceDevice.current().play(.success)
-      errorText = message
+      errorText = nil
       lastFailure = nil
-      record("permission", "Already settled", detail: permission.summary)
+      dequeue(permission: permission.id)
+      record("permission", "Already settled", detail: message)
+      await refresh(force: true)
+    } catch APIError.badResponse(404) {
+      // The server does not know this request any more: answered elsewhere,
+      // expired, or the session was replaced. Drop it and resync.
+      WKInterfaceDevice.current().play(.success)
+      errorText = nil
+      lastFailure = nil
+      dequeue(permission: permission.id)
+      record("permission", "Dropped a request the server no longer has", detail: permission.summary)
       await refresh(force: true)
     } catch {
       WKInterfaceDevice.current().play(.failure)
@@ -533,9 +543,17 @@ final class WatchModel {
       await refresh(force: true)
     } catch let APIError.conflict(message) {
       WKInterfaceDevice.current().play(.success)
-      errorText = message
+      errorText = nil
       lastFailure = nil
-      record("form", "Already settled", detail: form.title)
+      dequeue(form: form.id)
+      record("form", "Already settled", detail: message)
+      await refresh(force: true)
+    } catch APIError.badResponse(404) {
+      WKInterfaceDevice.current().play(.success)
+      errorText = nil
+      lastFailure = nil
+      dequeue(form: form.id)
+      record("form", "Dropped a question the server no longer has", detail: form.title)
       await refresh(force: true)
     } catch {
       WKInterfaceDevice.current().play(.failure)
@@ -570,6 +588,20 @@ final class WatchModel {
       lastRefreshStat = stat
     } else if viaPhone {
       lastRefreshStat = RefreshStat(requests: 0, milliseconds: 0, date: snapshot.savedAt, viaPhone: true)
+    }
+  }
+
+  /// A request the server no longer knows about must leave the wrist now, not
+  /// when the next poll lands.
+  private func dequeue(permission id: String) {
+    for index in snapshots.indices {
+      snapshots[index].permissions.removeAll { $0.id == id }
+    }
+  }
+
+  private func dequeue(form id: String) {
+    for index in snapshots.indices {
+      snapshots[index].forms.removeAll { $0.id == id }
     }
   }
 
