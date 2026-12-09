@@ -22,6 +22,7 @@ struct RootView: View {
       .background(OC.canvas)
     }
     .tint(OC.accent)
+    .buttonBorderShape(.roundedRectangle(radius: OC.corner))
     .preferredColorScheme(.dark)
     .task(id: "\(model.config?.urls.first ?? "")|\(model.cadence.rawValue)") {
       guard model.config != nil else { return }

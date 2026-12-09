@@ -10,8 +10,23 @@ enum OCPhone {
   static let danger = Color(red: 1.0, green: 0.45, blue: 0.42)
   static let ok = Color(red: 0.56, green: 0.85, blue: 0.60)
 
+  /// OpenMono everywhere: headings, body and buttons share one voice.
+  static func body(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+    .custom(openMono(weight), size: size)
+  }
+
   static func mono(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
-    .system(size: size, weight: weight, design: .monospaced)
+    .custom(openMono(weight), size: size)
+  }
+
+  private static func openMono(_ weight: Font.Weight) -> String {
+    switch weight {
+    case .light, .thin, .ultraLight: OpenMonoFont.regular
+    case .medium: OpenMonoFont.medium
+    case .semibold: OpenMonoFont.semibold
+    case .bold, .heavy, .black: OpenMonoFont.bold
+    default: OpenMonoFont.regular
+    }
   }
 }
 

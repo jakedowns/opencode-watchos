@@ -81,9 +81,7 @@ struct NewSessionView: View {
           }
           .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(OC.accent)
-        .foregroundStyle(.black)
+        .buttonStyle(OCOutlineButtonStyle(tint: OC.accent))
         .disabled(starting || directory == nil || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       }
       .padding(.horizontal, 2)

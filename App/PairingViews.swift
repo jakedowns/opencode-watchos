@@ -12,7 +12,7 @@ struct PastePairingView: View {
     NavigationStack {
       VStack(alignment: .leading, spacing: 16) {
         Text("Paste the pairing link or its JSON.")
-          .font(.system(size: 14))
+          .font(OCPhone.body(14))
           .foregroundStyle(OCPhone.weak)
         TextEditor(text: $text)
           .font(OCPhone.mono(13, weight: .regular))
@@ -25,7 +25,7 @@ struct PastePairingView: View {
           .autocorrectionDisabled()
 
         if let error {
-          Text(error).font(.system(size: 13)).foregroundStyle(OCPhone.danger)
+          Text(error).font(OCPhone.body(13)).foregroundStyle(OCPhone.danger)
         }
 
         Button {
@@ -46,7 +46,7 @@ struct PastePairingView: View {
             if working { ProgressView().tint(.black) }
             Text(working ? "Pairing…" : "Pair")
           }
-          .font(.system(size: 16, weight: .semibold))
+          .font(OCPhone.body(16, weight: .semibold))
           .frame(maxWidth: .infinity)
           .padding(.vertical, 4)
         }
@@ -86,7 +86,7 @@ struct ManualPairingView: View {
         field("Username", text: $username, placeholder: "opencode")
         field("Token", text: $token, placeholder: "from opencode pair")
         if let error {
-          Text(error).font(.system(size: 13)).foregroundStyle(OCPhone.danger)
+          Text(error).font(OCPhone.body(13)).foregroundStyle(OCPhone.danger)
         }
         Button {
           working = true
@@ -101,7 +101,7 @@ struct ManualPairingView: View {
             if working { ProgressView().tint(.black) }
             Text(working ? "Connecting…" : "Connect")
           }
-          .font(.system(size: 16, weight: .semibold))
+          .font(OCPhone.body(16, weight: .semibold))
           .frame(maxWidth: .infinity)
           .padding(.vertical, 4)
         }
@@ -192,13 +192,13 @@ struct ScanPairingView: View {
           VStack(spacing: 10) {
             if let error {
               Text(error)
-                .font(.system(size: 13, weight: .medium))
+                .font(OCPhone.body(13, weight: .medium))
                 .foregroundStyle(OCPhone.danger)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
             }
             Text("Point at the QR code \(Text("opencode pair").font(OCPhone.mono(12))) printed.")
-              .font(.system(size: 13))
+              .font(OCPhone.body(13))
               .foregroundStyle(OCPhone.weak)
               .multilineTextAlignment(.center)
               .padding(.horizontal, 24)
@@ -207,10 +207,10 @@ struct ScanPairingView: View {
         }
       } else {
         VStack(spacing: 14) {
-          Image(systemName: "camera.fill").font(.system(size: 34)).foregroundStyle(OCPhone.dim)
-          Text("Camera unavailable").font(.system(size: 17, weight: .semibold)).foregroundStyle(OCPhone.text)
+          Image(systemName: "camera.fill").font(OCPhone.body(34)).foregroundStyle(OCPhone.dim)
+          Text("Camera unavailable").font(OCPhone.body(17, weight: .semibold)).foregroundStyle(OCPhone.text)
           Text("Use Paste pairing link instead, or run this on a device.")
-            .font(.system(size: 14)).foregroundStyle(OCPhone.weak).multilineTextAlignment(.center)
+            .font(OCPhone.body(14)).foregroundStyle(OCPhone.weak).multilineTextAlignment(.center)
           Button("Close") { dismiss() }
             .buttonStyle(.bordered)
             .tint(OCPhone.accent)
@@ -221,7 +221,7 @@ struct ScanPairingView: View {
     .overlay(alignment: .topTrailing) {
       Button { dismiss() } label: {
         Image(systemName: "xmark")
-          .font(.system(size: 13, weight: .bold))
+          .font(OCPhone.body(13, weight: .bold))
           .padding(10)
           .background(Circle().fill(.black.opacity(0.55)))
           .foregroundStyle(.white)

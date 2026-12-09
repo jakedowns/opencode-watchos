@@ -14,9 +14,13 @@ enum OC {
   static let ok = Color(red: 0.56, green: 0.85, blue: 0.60)
   static let border = Color.white.opacity(0.08)
 
-  static func title(_ size: CGFloat = 15) -> Font { .system(size: size, weight: .semibold, design: .monospaced) }
-  static func body(_ size: CGFloat = 14) -> Font { .system(size: size, weight: .regular) }
-  static func meta(_ size: CGFloat = 11) -> Font { .system(size: size, weight: .medium, design: .monospaced) }
+  /// Corner radius for buttons and cards' action rows. A capsule reads as a
+  /// different era; 5 pt keeps the same shape family as the cards.
+  static let corner: CGFloat = 5
+
+  static func title(_ size: CGFloat = 15) -> Font { .custom(OpenMonoFont.semibold, size: size) }
+  static func body(_ size: CGFloat = 14) -> Font { .custom(OpenMonoFont.regular, size: size) }
+  static func meta(_ size: CGFloat = 11) -> Font { .custom(OpenMonoFont.medium, size: size) }
 }
 
 extension View {
@@ -36,7 +40,7 @@ extension View {
   }
 }
 
-/// A full-width capsule with genuinely centred content. The built-in bordered
+/// A full-width button with genuinely centred content. The built-in bordered
 /// styles inset their label asymmetrically on watchOS, which left "Reply" and
 /// friends ~20pt left of centre.
 struct OCCapsuleButtonStyle: ButtonStyle {
@@ -51,14 +55,38 @@ struct OCCapsuleButtonStyle: ButtonStyle {
       .frame(maxWidth: .infinity)
       .padding(.vertical, verticalPadding)
       .background(
-        Capsule()
+        RoundedRectangle(cornerRadius: OC.corner, style: .continuous)
           .fill(fill)
           .overlay(
-            Capsule().strokeBorder(stroke ?? .clear, lineWidth: stroke == nil ? 0 : 1)
+            RoundedRectangle(cornerRadius: OC.corner, style: .continuous)
+              .strokeBorder(stroke ?? .clear, lineWidth: stroke == nil ? 0 : 1)
           )
       )
       .foregroundStyle(text)
       .opacity(configuration.isPressed ? 0.7 : 1)
+  }
+}
+
+/// Outline button: a coloured border and label over a clear fill.
+struct OCOutlineButtonStyle: ButtonStyle {
+  var tint: Color
+  var verticalPadding: CGFloat = 9
+
+  @Environment(\.isEnabled) private var isEnabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .frame(maxWidth: .infinity)
+      .padding(.vertical, verticalPadding)
+      .overlay(
+        RoundedRectangle(cornerRadius: OC.corner, style: .continuous)
+          .strokeBorder(
+            tint.opacity(isEnabled ? (configuration.isPressed ? 0.45 : 0.85) : 0.28),
+            lineWidth: 1.5
+          )
+      )
+      .foregroundStyle(tint)
+      .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
   }
 }
 

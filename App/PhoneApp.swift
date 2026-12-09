@@ -4,6 +4,10 @@ import SwiftUI
 struct PhoneApp: App {
   @State private var model = PhoneModel()
 
+  init() {
+    OpenMonoFont.register()
+  }
+
   var body: some Scene {
     WindowGroup {
       ContentView(model: model)

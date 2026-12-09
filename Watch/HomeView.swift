@@ -41,8 +41,7 @@ struct HomeView: View {
           }
           .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered)
-        .tint(OC.accent)
+        .buttonStyle(OCOutlineButtonStyle(tint: OC.accent))
 
         if model.phase == .offline {
           if model.snapshots.isEmpty {
@@ -83,12 +82,14 @@ struct HomeView: View {
     .navigationBarTitleDisplayMode(.inline)
     .sheet(isPresented: $showServer) {
       ServerSheet(model: model)
+        .buttonBorderShape(.roundedRectangle(radius: OC.corner))
     }
     .sheet(isPresented: $showNew) {
       NewSessionView(model: model) { snapshot in
         showNew = false
         onOpen(snapshot)
       }
+      .buttonBorderShape(.roundedRectangle(radius: OC.corner))
     }
   }
 
@@ -97,7 +98,7 @@ struct HomeView: View {
       ZStack {
         Circle().fill(OC.accent.opacity(0.16))
         Text(">_")
-          .font(.system(size: 11, weight: .heavy, design: .monospaced))
+          .font(.custom(OpenMonoFont.bold, size: 11))
           .foregroundStyle(OC.accent)
       }
       .frame(width: 30, height: 30)
@@ -158,8 +159,7 @@ struct HomeView: View {
         .fixedSize(horizontal: false, vertical: true)
       Button("Try again") { Task { await model.refresh(force: true) } }
         .font(OC.meta(11))
-        .buttonStyle(.bordered)
-        .tint(OC.accent)
+        .buttonStyle(OCOutlineButtonStyle(tint: OC.accent))
         .padding(.top, 2)
     }
     .ocCard()
@@ -295,8 +295,10 @@ struct ServerSheet: View {
           HStack(spacing: 6) {
             ForEach(RefreshCadence.allCases) { cadence in
               Button(cadence.label) { model.setCadence(cadence) }
-                .buttonStyle(.bordered)
-                .tint(model.cadence == cadence ? OC.accent : OC.surfaceHigh)
+                .buttonStyle(OCOutlineButtonStyle(
+                  tint: model.cadence == cadence ? OC.accent : OC.text.opacity(0.45),
+                  verticalPadding: 5
+                ))
             }
           }
           Text("While a run is active")
@@ -348,8 +350,7 @@ struct ServerSheet: View {
                 Task { await push.enable() }
               }
               .font(OC.meta(10))
-              .buttonStyle(.bordered)
-              .tint(OC.accent)
+              .buttonStyle(OCOutlineButtonStyle(tint: OC.accent))
             } else {
               Text("Token sent to iPhone").font(OC.meta(9)).foregroundStyle(OC.dim)
             }
@@ -361,12 +362,12 @@ struct ServerSheet: View {
         } label: {
           Label("Refresh now", systemImage: "arrow.clockwise")
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(OCOutlineButtonStyle(tint: OC.text.opacity(0.7)))
 
         Button(role: .destructive) { confirmUnpair = true } label: {
           Label("Unpair", systemImage: "minus.circle")
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(OCOutlineButtonStyle(tint: OC.danger.opacity(0.85)))
         .confirmationDialog("Unpair this server?", isPresented: $confirmUnpair) {
           Button("Unpair", role: .destructive) {
             model.disconnect()

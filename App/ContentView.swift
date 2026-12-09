@@ -45,6 +45,7 @@ struct ContentView: View {
     .sheet(isPresented: $showManual) {
       ManualPairingView(model: model)
     }
+    .buttonBorderShape(.roundedRectangle(radius: 8))
     .onChange(of: scenePhase) { _, phase in
       // Coming back from the background is the cheap moment to re-check every
       // stored address, so a new LAN lease reconnects without re-pairing.
@@ -78,10 +79,10 @@ struct ContentView: View {
         Spacer()
       }
       Text("Your sessions, on your wrist.")
-        .font(.system(size: 28, weight: .semibold))
+        .font(OCPhone.body(28, weight: .semibold))
         .foregroundStyle(OCPhone.text)
       Text("Pair once here, then approve tools, answer questions and reply from the Watch.")
-        .font(.system(size: 15))
+        .font(OCPhone.body(15))
         .foregroundStyle(OCPhone.weak)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -100,7 +101,7 @@ struct ContentView: View {
         showScan = true
       } label: {
         Label("Scan QR code", systemImage: "qrcode.viewfinder")
-          .font(.system(size: 16, weight: .semibold))
+          .font(OCPhone.body(16, weight: .semibold))
           .frame(maxWidth: .infinity)
           .padding(.vertical, 4)
       }
@@ -112,7 +113,7 @@ struct ContentView: View {
         showPaste = true
       } label: {
         Label("Paste pairing link", systemImage: "doc.on.clipboard")
-          .font(.system(size: 16, weight: .medium))
+          .font(OCPhone.body(16, weight: .medium))
           .frame(maxWidth: .infinity)
           .padding(.vertical, 4)
       }
@@ -126,7 +127,7 @@ struct ContentView: View {
           if model.restoring { ProgressView().controlSize(.small) }
           Text(model.restoring ? "Asking the Watch…" : "Restore from Watch")
         }
-        .font(.system(size: 16, weight: .medium))
+        .font(OCPhone.body(16, weight: .medium))
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
       }
@@ -136,13 +137,13 @@ struct ContentView: View {
 
       if let error = model.restoreError {
         Text(error)
-          .font(.system(size: 13))
+          .font(OCPhone.body(13))
           .foregroundStyle(OCPhone.danger)
           .fixedSize(horizontal: false, vertical: true)
       }
 
       Button("Set up manually") { showManual = true }
-        .font(.system(size: 14, weight: .medium))
+        .font(OCPhone.body(14, weight: .medium))
         .foregroundStyle(OCPhone.weak)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 2)
@@ -157,7 +158,7 @@ struct ContentView: View {
         statusPill
       }
       if let config = model.config {
-        Text(config.displayName).font(.system(size: 19, weight: .semibold)).foregroundStyle(OCPhone.text)
+        Text(config.displayName).font(OCPhone.body(19, weight: .semibold)).foregroundStyle(OCPhone.text)
         HStack(spacing: 6) {
           Text(config.displayAddress).font(OCPhone.mono(12, weight: .regular)).foregroundStyle(OCPhone.weak)
           if config.urls.count > 1 {
@@ -172,10 +173,10 @@ struct ContentView: View {
         }
       }
       if case let .failed(message) = model.status {
-        Text(message).font(.system(size: 13)).foregroundStyle(OCPhone.danger)
+        Text(message).font(OCPhone.body(13)).foregroundStyle(OCPhone.danger)
           .fixedSize(horizontal: false, vertical: true)
         Button("Try again") { Task { await model.verify() } }
-          .font(.system(size: 13, weight: .medium))
+          .font(OCPhone.body(13, weight: .medium))
           .buttonStyle(.bordered)
           .tint(OCPhone.accent)
       }
@@ -191,7 +192,7 @@ struct ContentView: View {
         Image(systemName: model.watch.reachable ? "checkmark.circle.fill" : "applewatch")
           .foregroundStyle(model.watch.reachable ? OCPhone.ok : OCPhone.weak)
       }
-      Text(model.watch.summary).font(.system(size: 15, weight: .medium)).foregroundStyle(OCPhone.text)
+      Text(model.watch.summary).font(OCPhone.body(15, weight: .medium)).foregroundStyle(OCPhone.text)
       if let sent = model.sentToWatchAt {
         Text("Sent \(sent.formatted(date: .omitted, time: .shortened))")
           .font(OCPhone.mono(11, weight: .regular))
@@ -199,7 +200,7 @@ struct ContentView: View {
       }
       if !model.watch.reachable && model.watch.installed {
         Button("Send again") { model.resendToWatch() }
-          .font(.system(size: 13, weight: .medium))
+          .font(OCPhone.body(13, weight: .medium))
           .buttonStyle(.bordered)
           .tint(OCPhone.accent)
       }
@@ -211,7 +212,7 @@ struct ContentView: View {
     VStack(alignment: .leading, spacing: 10) {
       Text("WATCH PUSH").font(OCPhone.mono(11)).tracking(1.4).foregroundStyle(OCPhone.dim)
       Text("Tap Update Mac token to hand this Watch’s token to the Mac. Do it again after reinstalling the Watch app.")
-        .font(.system(size: 13))
+        .font(OCPhone.body(13))
         .foregroundStyle(OCPhone.weak)
         .fixedSize(horizontal: false, vertical: true)
       Text("Ends with \(token.suffix(6))")
@@ -221,19 +222,19 @@ struct ContentView: View {
         get: { model.notificationsEnabled },
         set: { model.setNotifications($0) }
       ))
-      .font(.system(size: 14, weight: .medium))
+      .font(OCPhone.body(14, weight: .medium))
       .tint(OCPhone.accent)
       .disabled(model.notificationsBusy)
 
       if let quietUntil = model.quietUntil, quietUntil > Date() {
         Text("Quiet until \(quietUntil.formatted(date: .omitted, time: .shortened)) while you’re at the Mac")
-          .font(.system(size: 12))
+          .font(OCPhone.body(12))
           .foregroundStyle(OCPhone.dim)
           .fixedSize(horizontal: false, vertical: true)
       }
 
       if let error = model.notificationsError {
-        Text(error).font(.system(size: 12)).foregroundStyle(OCPhone.danger)
+        Text(error).font(OCPhone.body(12)).foregroundStyle(OCPhone.danger)
       }
 
       HStack(spacing: 8) {
@@ -244,7 +245,7 @@ struct ContentView: View {
             if model.tokenSyncBusy { ProgressView().controlSize(.small) }
             Text("Update Mac token")
           }
-          .font(.system(size: 13, weight: .medium))
+          .font(OCPhone.body(13, weight: .medium))
           .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
@@ -255,7 +256,7 @@ struct ContentView: View {
           showClearToken = true
         } label: {
           Text("Clear token")
-            .font(.system(size: 13, weight: .medium))
+            .font(OCPhone.body(13, weight: .medium))
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
@@ -265,14 +266,14 @@ struct ContentView: View {
 
       if let status = model.tokenSyncStatus {
         Text(status)
-          .font(.system(size: 12, weight: .medium))
+          .font(OCPhone.body(12, weight: .medium))
           .foregroundStyle(OCPhone.ok)
           .fixedSize(horizontal: false, vertical: true)
       }
 
       if let error = model.tokenSyncError {
         Text(error)
-          .font(.system(size: 12))
+          .font(OCPhone.body(12))
           .foregroundStyle(OCPhone.danger)
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -284,7 +285,7 @@ struct ContentView: View {
           if model.testPushBusy { ProgressView().controlSize(.small) }
           Text(model.testPushBusy ? "Sending…" : "Send test notification")
         }
-        .font(.system(size: 13, weight: .medium))
+        .font(OCPhone.body(13, weight: .medium))
       }
       .buttonStyle(.bordered)
       .tint(OCPhone.accent)
@@ -292,13 +293,13 @@ struct ContentView: View {
 
       if model.testPushSentAt != nil {
         Text("Sent to your Watch")
-          .font(.system(size: 12, weight: .medium))
+          .font(OCPhone.body(12, weight: .medium))
           .foregroundStyle(OCPhone.ok)
       }
 
       if let error = model.testPushError {
         Text(error)
-          .font(.system(size: 12))
+          .font(OCPhone.body(12))
           .foregroundStyle(OCPhone.danger)
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -316,7 +317,7 @@ struct ContentView: View {
     VStack(alignment: .leading, spacing: 10) {
       Text("REFRESH").font(OCPhone.mono(11)).tracking(1.4).foregroundStyle(OCPhone.dim)
       Text("How often the Watch checks while a run is active. An idle Watch backs off to a minute, and Low Power Mode to two.")
-        .font(.system(size: 13))
+        .font(OCPhone.body(13))
         .foregroundStyle(OCPhone.weak)
         .fixedSize(horizontal: false, vertical: true)
       Picker("Active refresh", selection: Binding(
@@ -339,12 +340,12 @@ struct ContentView: View {
         Spacer()
         if model.accentHex != AccentTheme.defaultHex {
           Button("Reset") { model.resetAccent() }
-            .font(.system(size: 12, weight: .medium))
+            .font(OCPhone.body(12, weight: .medium))
             .foregroundStyle(OCPhone.weak)
         }
       }
       Text("The accent used on both screens and the complication.")
-        .font(.system(size: 13))
+        .font(OCPhone.body(13))
         .foregroundStyle(OCPhone.weak)
         .fixedSize(horizontal: false, vertical: true)
 
@@ -368,7 +369,7 @@ struct ContentView: View {
         get: { AccentStore.shared.color },
         set: { model.setAccent(AccentTheme.hex(from: $0)) }
       ))
-      .font(.system(size: 14, weight: .medium))
+      .font(OCPhone.body(14, weight: .medium))
       .tint(OCPhone.accent)
     }
     .phoneCard()
@@ -385,7 +386,7 @@ struct ContentView: View {
       }
       if let event = model.watchEvents.first(where: { $0.kind != "trace" }) {
         Text(event.message)
-          .font(.system(size: 14, weight: .medium))
+          .font(OCPhone.body(14, weight: .medium))
           .foregroundStyle(OCPhone.text)
           .fixedSize(horizontal: false, vertical: true)
         Text("\(event.kind) · \(event.date.formatted(date: .abbreviated, time: .shortened))")
@@ -393,12 +394,12 @@ struct ContentView: View {
           .foregroundStyle(OCPhone.dim)
       } else {
         Text("No errors yet. Failed replies and approvals land here.")
-          .font(.system(size: 13))
+          .font(OCPhone.body(13))
           .foregroundStyle(OCPhone.weak)
           .fixedSize(horizontal: false, vertical: true)
       }
       Button("View log") { showLog = true }
-        .font(.system(size: 13, weight: .medium))
+        .font(OCPhone.body(13, weight: .medium))
         .buttonStyle(.bordered)
         .tint(OCPhone.accent)
     }
@@ -411,14 +412,14 @@ struct ContentView: View {
         showScan = true
       } label: {
         Label("Pair another server", systemImage: "qrcode.viewfinder")
-          .font(.system(size: 15, weight: .medium))
+          .font(OCPhone.body(15, weight: .medium))
           .frame(maxWidth: .infinity)
       }
       .buttonStyle(.bordered)
       .tint(OCPhone.accent)
 
       Button(role: .destructive) { model.unpair() } label: {
-        Text("Unpair").font(.system(size: 15, weight: .medium)).frame(maxWidth: .infinity)
+        Text("Unpair").font(OCPhone.body(15, weight: .medium)).frame(maxWidth: .infinity)
       }
       .buttonStyle(.borderless)
       .foregroundStyle(OCPhone.danger)
@@ -456,7 +457,7 @@ struct ContentView: View {
   private var footer: some View {
     VStack(alignment: .leading, spacing: 6) {
       Text("Works over your local network or an \(Text("opencode pair --remote").font(OCPhone.mono(11, weight: .regular))) tunnel. The watch talks to the server directly; this app only hands over the address and token.")
-        .font(.system(size: 12))
+        .font(OCPhone.body(12))
         .foregroundStyle(OCPhone.dim)
         .fixedSize(horizontal: false, vertical: true)
       Text("OpenWatch \(AppBuild.display)")
@@ -473,7 +474,7 @@ struct ContentView: View {
         .foregroundStyle(OCPhone.accent)
         .frame(width: 14, alignment: .leading)
       text
-        .font(.system(size: 14))
+        .font(OCPhone.body(14))
         .foregroundStyle(OCPhone.weak)
         .fixedSize(horizontal: false, vertical: true)
     }

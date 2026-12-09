@@ -18,3 +18,7 @@ opencode.json
 *.p8
 AuthKey_*.p8
 .dev.vars
+
+# local simulator builds
+build-phonesim/
+opencode.jsonc

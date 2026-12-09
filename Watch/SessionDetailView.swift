@@ -102,6 +102,7 @@ struct SessionDetailView: View {
     }
     .sheet(isPresented: $showReply) {
       ReplySheet(model: model, snapshot: snapshot)
+        .buttonBorderShape(.roundedRectangle(radius: OC.corner))
     }
   }
 
@@ -114,7 +115,7 @@ struct SessionDetailView: View {
           Text("Reply").font(OC.meta(12))
         }
       }
-      .buttonStyle(OCCapsuleButtonStyle(fill: OC.accent, text: .black, verticalPadding: 24))
+      .buttonStyle(OCOutlineButtonStyle(tint: OC.accent, verticalPadding: 24))
 
       if snapshot.state == .working {
         Button { Task { await model.stop(snapshot.session) } } label: {
@@ -123,7 +124,7 @@ struct SessionDetailView: View {
             Text("Stop").font(OC.meta(12))
           }
         }
-        .buttonStyle(OCCapsuleButtonStyle(fill: OC.danger.opacity(0.16), text: OC.danger, stroke: OC.danger.opacity(0.35)))
+        .buttonStyle(OCOutlineButtonStyle(tint: OC.danger))
       }
     }
     .id("actions")
@@ -290,26 +291,25 @@ struct PermissionCard: View {
         Button("Allow once") {
           Task { await model.reply(to: permission, decision: "once") }
         }
-        .buttonStyle(.borderedProminent)
-        .tint(OC.accent)
-        .foregroundStyle(.black)
+        .buttonStyle(OCOutlineButtonStyle(tint: OC.accent))
 
         HStack(spacing: 6) {
           // Always is scoped to the patterns the server would stop asking
           // about, so it confirms them before writing the rule.
           Button("Always") { showAlways = true }
+            .buttonStyle(OCOutlineButtonStyle(tint: OC.accent.opacity(0.8), verticalPadding: 6))
           Button("Reject") {
             Task { await model.reply(to: permission, decision: "reject") }
           }
-          .tint(OC.danger)
+          .buttonStyle(OCOutlineButtonStyle(tint: OC.danger.opacity(0.85), verticalPadding: 6))
         }
-        .buttonStyle(.bordered)
         .font(OC.meta(11))
       }
     }
     .ocCard()
     .sheet(isPresented: $showAlways) {
       AlwaysAllowSheet(model: model, permission: permission)
+        .buttonBorderShape(.roundedRectangle(radius: OC.corner))
     }
     .onAppear {
       #if DEBUG
@@ -405,13 +405,11 @@ struct AlwaysAllowSheet: View {
         } label: {
           Text("Allow always").font(OC.meta(11)).frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(OC.accent)
-        .foregroundStyle(.black)
+        .buttonStyle(OCOutlineButtonStyle(tint: OC.accent, verticalPadding: 6))
         .disabled(sending)
 
         Button("Cancel") { dismiss() }
-          .buttonStyle(.bordered)
+          .buttonStyle(OCOutlineButtonStyle(tint: OC.text.opacity(0.6), verticalPadding: 6))
           .font(OC.meta(11))
           .disabled(sending)
       }
@@ -501,9 +499,7 @@ struct FormCard: View {
           }
           .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(OC.accent)
-        .foregroundStyle(.black)
+        .buttonStyle(OCOutlineButtonStyle(tint: OC.accent))
         .disabled(working || !isComplete)
         .id("submit")
       }
@@ -588,11 +584,15 @@ struct FormCard: View {
         fieldHeading(field)
         HStack(spacing: 6) {
           Button("Yes") { answers[field.key] = "true" }
-            .buttonStyle(.bordered)
-            .tint(answers[field.key] == "true" ? OC.accent : OC.surfaceHigh)
+            .buttonStyle(OCOutlineButtonStyle(
+              tint: answers[field.key] == "true" ? OC.accent : OC.text.opacity(0.45),
+              verticalPadding: 5
+            ))
           Button("No") { answers[field.key] = "false" }
-            .buttonStyle(.bordered)
-            .tint(answers[field.key] == "false" ? OC.accent : OC.surfaceHigh)
+            .buttonStyle(OCOutlineButtonStyle(
+              tint: answers[field.key] == "false" ? OC.accent : OC.text.opacity(0.45),
+              verticalPadding: 5
+            ))
         }
         .font(OC.meta(11))
       }
@@ -731,11 +731,12 @@ struct ReplySheet: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 2)
           }, onSubmit: { send($0) })
+          .buttonStyle(OCOutlineButtonStyle(tint: OC.accent, verticalPadding: 6))
           .id("dictate")
 
           ForEach(quick, id: \.self) { text in
             Button(text) { send(text) }
-              .buttonStyle(.bordered)
+              .buttonStyle(OCOutlineButtonStyle(tint: OC.text.opacity(0.7)))
               .font(OC.meta(11))
               .disabled(sending)
           }
@@ -794,7 +795,7 @@ struct ReplySheet: View {
       .frame(maxWidth: .infinity)
       .padding(.vertical, 2)
     }
-    .buttonStyle(.bordered)
+    .buttonStyle(OCOutlineButtonStyle(tint: OC.text.opacity(0.7), verticalPadding: 5))
     .disabled(sending)
     .id("attach")
 

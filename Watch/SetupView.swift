@@ -10,7 +10,7 @@ struct SetupView: View {
         ZStack {
           Circle().fill(OC.accent.opacity(0.16)).frame(width: 54, height: 54)
           Text(">_")
-            .font(.system(size: 19, weight: .heavy, design: .monospaced))
+            .font(.custom(OpenMonoFont.bold, size: 19))
             .foregroundStyle(OC.accent)
         }
         .padding(.top, 4)
@@ -33,13 +33,10 @@ struct SetupView: View {
         VStack(spacing: 6) {
           Button("Sync from iPhone") { WatchConfigReceiver.shared.requestFromPhone() }
             .font(OC.meta(11))
-            .buttonStyle(.borderedProminent)
-            .tint(OC.accent)
-            .foregroundStyle(.black)
+            .buttonStyle(OCOutlineButtonStyle(tint: OC.accent, verticalPadding: 7))
           Button("Set up manually") { showManual = true }
             .font(OC.meta(11))
-            .buttonStyle(.bordered)
-            .tint(OC.accent)
+            .buttonStyle(OCOutlineButtonStyle(tint: OC.text.opacity(0.7), verticalPadding: 7))
         }
       }
       .padding(.horizontal, 4)
@@ -106,8 +103,7 @@ struct ManualSetupView: View {
           }
           .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(OC.accent)
+        .buttonStyle(OCOutlineButtonStyle(tint: OC.accent))
         .disabled(connecting || url.isEmpty || token.isEmpty)
       }
       .padding(.horizontal, 2)
