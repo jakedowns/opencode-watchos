@@ -245,6 +245,36 @@ struct OpenCodeAPI: Sendable {
     }
   }
 
+  /// Hands the Watch's current APNs token to the Mac. This is the fix for a
+  /// reinstalled Watch app: the Mac's copy goes stale and APNs says 410.
+  func setWatchPushToken(_ token: String) async throws {
+    struct Input: Encodable { var token: String }
+    struct Body: Encodable { var input: Input }
+    struct Reply: Decodable {
+      struct Output: Decodable { var saved: Bool }
+      var output: Output
+    }
+    let body = try JSONEncoder().encode(Body(input: Input(token: token)))
+    let reply: Reply = try await decoded("/api/rpc/watch-push/setToken", method: "POST", body: body, timeout: 10)
+    guard reply.output.saved else {
+      throw APIError.message("The Mac didn’t save the token")
+    }
+  }
+
+  func clearWatchPushToken() async throws {
+    struct Empty: Encodable {}
+    struct Body: Encodable { var input: Empty }
+    struct Reply: Decodable {
+      struct Output: Decodable { var cleared: Bool }
+      var output: Output
+    }
+    let body = try JSONEncoder().encode(Body(input: Empty()))
+    let reply: Reply = try await decoded("/api/rpc/watch-push/clearToken", method: "POST", body: body, timeout: 10)
+    guard reply.output.cleared else {
+      throw APIError.message("The Mac didn’t clear the token")
+    }
+  }
+
   func defaultDirectory() async -> String? {
     let location: DefaultLocation? = try? await decoded("/api/location")
     return location?.directory

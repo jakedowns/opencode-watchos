@@ -8,7 +8,7 @@ struct ContentView: View {
   @State private var showManual = false
   @State private var showLog = false
   @Environment(\.scenePhase) private var scenePhase
-  @State private var copiedPushToken = false
+  @State private var showClearToken = false
 
   var body: some View {
     ZStack {
@@ -210,14 +210,13 @@ struct ContentView: View {
   private func pushCard(_ token: String) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       Text("WATCH PUSH").font(OCPhone.mono(11)).tracking(1.4).foregroundStyle(OCPhone.dim)
-      Text("Notifications are on. Copy this Watch token into ~/.config/opencode/watch-push.json on the Mac.")
+      Text("Tap Update Mac token to hand this Watch’s token to the Mac. Do it again after reinstalling the Watch app.")
         .font(.system(size: 13))
         .foregroundStyle(OCPhone.weak)
         .fixedSize(horizontal: false, vertical: true)
-      Text(token)
+      Text("Ends with \(token.suffix(6))")
         .font(OCPhone.mono(10, weight: .regular))
         .foregroundStyle(OCPhone.dim)
-        .lineLimit(1)
       Toggle("Watch notifications", isOn: Binding(
         get: { model.notificationsEnabled },
         set: { model.setNotifications($0) }
@@ -228,6 +227,47 @@ struct ContentView: View {
 
       if let error = model.notificationsError {
         Text(error).font(.system(size: 12)).foregroundStyle(OCPhone.danger)
+      }
+
+      HStack(spacing: 8) {
+        Button {
+          model.updateMacToken()
+        } label: {
+          HStack(spacing: 7) {
+            if model.tokenSyncBusy { ProgressView().controlSize(.small) }
+            Text("Update Mac token")
+          }
+          .font(.system(size: 13, weight: .medium))
+          .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(OCPhone.accent)
+        .disabled(model.tokenSyncBusy)
+
+        Button(role: .destructive) {
+          showClearToken = true
+        } label: {
+          Text("Clear token")
+            .font(.system(size: 13, weight: .medium))
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(OCPhone.danger)
+        .disabled(model.tokenSyncBusy)
+      }
+
+      if let status = model.tokenSyncStatus {
+        Text(status)
+          .font(.system(size: 12, weight: .medium))
+          .foregroundStyle(OCPhone.ok)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+
+      if let error = model.tokenSyncError {
+        Text(error)
+          .font(.system(size: 12))
+          .foregroundStyle(OCPhone.danger)
+          .fixedSize(horizontal: false, vertical: true)
       }
 
       Button {
@@ -255,16 +295,14 @@ struct ContentView: View {
           .foregroundStyle(OCPhone.danger)
           .fixedSize(horizontal: false, vertical: true)
       }
-
-      Button(copiedPushToken ? "Copied" : "Copy token") {
-        UIPasteboard.general.string = token
-        copiedPushToken = true
-      }
-      .font(.system(size: 13, weight: .medium))
-      .buttonStyle(.bordered)
-      .tint(OCPhone.accent)
     }
     .phoneCard()
+    .alert("Clear the Mac’s Watch token?", isPresented: $showClearToken) {
+      Button("Cancel", role: .cancel) {}
+      Button("Clear token", role: .destructive) { model.clearMacToken() }
+    } message: {
+      Text("Push notifications stop until you tap Update Mac token again.")
+    }
   }
 
   private var refreshCard: some View {

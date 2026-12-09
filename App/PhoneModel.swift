@@ -26,6 +26,9 @@ final class PhoneModel {
   var testPushBusy = false
   var testPushSentAt: Date?
   var testPushError: String?
+  var tokenSyncBusy = false
+  var tokenSyncStatus: String?
+  var tokenSyncError: String?
   var restoring = false
   var restoreError: String?
   var cadence: RefreshCadence = .current
@@ -220,6 +223,42 @@ final class PhoneModel {
         testPushError = error.localizedDescription
       }
       testPushBusy = false
+    }
+  }
+
+  /// Hands the token the Watch just sent us to the Mac. Without this the Mac
+  /// keeps pushing to the previous install's token and APNs answers 410.
+  func updateMacToken() {
+    guard !tokenSyncBusy, let token = pushToken, !token.isEmpty else { return }
+    tokenSyncBusy = true
+    tokenSyncStatus = nil
+    tokenSyncError = nil
+    Task {
+      do {
+        guard let config else { throw APIError.noAddress }
+        try await OpenCodeAPI(config: config).setWatchPushToken(token)
+        tokenSyncStatus = "The Mac is using this Watch’s token"
+      } catch {
+        tokenSyncError = error.localizedDescription
+      }
+      tokenSyncBusy = false
+    }
+  }
+
+  func clearMacToken() {
+    guard !tokenSyncBusy else { return }
+    tokenSyncBusy = true
+    tokenSyncStatus = nil
+    tokenSyncError = nil
+    Task {
+      do {
+        guard let config else { throw APIError.noAddress }
+        try await OpenCodeAPI(config: config).clearWatchPushToken()
+        tokenSyncStatus = "Removed the token from the Mac"
+      } catch {
+        tokenSyncError = error.localizedDescription
+      }
+      tokenSyncBusy = false
     }
   }
 
