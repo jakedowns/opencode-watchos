@@ -43,11 +43,13 @@ struct OCCapsuleButtonStyle: ButtonStyle {
   var fill: Color
   var text: Color
   var stroke: Color? = nil
+  /// Extra height for a primary action: Reply sits twice as tall as Stop.
+  var verticalPadding: CGFloat = 9
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .frame(maxWidth: .infinity)
-      .padding(.vertical, 9)
+      .padding(.vertical, verticalPadding)
       .background(
         Capsule()
           .fill(fill)

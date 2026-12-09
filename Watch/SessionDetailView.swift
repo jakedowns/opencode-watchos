@@ -110,7 +110,7 @@ struct SessionDetailView: View {
           Text("Reply").font(OC.meta(12))
         }
       }
-      .buttonStyle(OCCapsuleButtonStyle(fill: OC.accent, text: .black))
+      .buttonStyle(OCCapsuleButtonStyle(fill: OC.accent, text: .black, verticalPadding: 24))
 
       if snapshot.state == .working {
         Button { Task { await model.stop(snapshot.session) } } label: {
@@ -698,13 +698,6 @@ struct ReplySheet: View {
             .foregroundStyle(OC.weak)
             .lineLimit(2)
 
-          ForEach(quick, id: \.self) { text in
-            Button(text) { send(text) }
-              .buttonStyle(.bordered)
-              .font(OC.meta(11))
-              .disabled(sending)
-          }
-
           TextFieldLink(prompt: Text("Say something"), label: {
             HStack(spacing: 5) {
               Image(systemName: "mic.fill").font(.system(size: 11))
@@ -714,6 +707,13 @@ struct ReplySheet: View {
             .padding(.vertical, 2)
           }, onSubmit: { send($0) })
           .id("dictate")
+
+          ForEach(quick, id: \.self) { text in
+            Button(text) { send(text) }
+              .buttonStyle(.bordered)
+              .font(OC.meta(11))
+              .disabled(sending)
+          }
 
           if sending {
             HStack(spacing: 5) {
