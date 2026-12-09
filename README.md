@@ -20,7 +20,9 @@ server or session data.
 
 - **Needs you** — pending permissions and questions surfaced first, with a tap to
   allow once, always allow, or reject, one-tap single answers, and checkbox
-  multi-select answers.
+  multi-select answers. **Always** first confirms what it will stop asking about
+  — the server's `save` patterns, deduped and capped at eight with a “+N more”
+  row — so a permanent rule is never written blind.
 - **Visible failures** — a failed approval, answer, reply or stop shows the
   server’s message on the Watch, inline on the request and in the reply sheet,
   and records it in a log you can review on the iPhone.

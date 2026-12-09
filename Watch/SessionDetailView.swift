@@ -200,11 +200,27 @@ struct MessageCard: View {
 
 // MARK: - Requests
 
+/// What an "always" approval persists. `save` is the server's list of glob
+/// patterns, one per resource it would stop asking about; real payloads repeat
+/// the same pattern, so identical strings collapse and first-seen order stays.
+enum AlwaysAllow {
+  /// A 46mm screen holds this many patterns at a glance.
+  static let visibleLimit = 8
+
+  static func patterns(for permission: PermissionRequest) -> [String] {
+    var seen = Set<String>()
+    return (permission.save ?? [])
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty && seen.insert($0).inserted }
+  }
+}
+
 struct PermissionCard: View {
   @Bindable var model: WatchModel
   let permission: PermissionRequest
   let directory: String
   @State private var expanded = false
+  @State private var showAlways = false
 
   private var working: Bool { model.actionInFlight == permission.id }
 
@@ -250,9 +266,9 @@ struct PermissionCard: View {
         .foregroundStyle(.black)
 
         HStack(spacing: 6) {
-          Button("Always") {
-            Task { await model.reply(to: permission, decision: "always") }
-          }
+          // Always is scoped to the patterns the server would stop asking
+          // about, so it confirms them before writing the rule.
+          Button("Always") { showAlways = true }
           Button("Reject") {
             Task { await model.reply(to: permission, decision: "reject") }
           }
@@ -263,6 +279,121 @@ struct PermissionCard: View {
       }
     }
     .ocCard()
+    .sheet(isPresented: $showAlways) {
+      AlwaysAllowSheet(model: model, permission: permission)
+    }
+    .onAppear {
+      #if DEBUG
+      // Promo capture: "Always" needs a tap, so open its confirmation directly.
+      if Demo.screen == "session",
+         ProcessInfo.processInfo.environment["OC_DEMO_ALWAYS"] == "1" {
+        Task {
+          try? await Task.sleep(for: .milliseconds(900))
+          showAlways = true
+        }
+      }
+      #endif
+    }
+  }
+}
+
+/// The confirmation behind "Always": the patterns this approval will persist,
+/// then one button that sends the same `always` reply the card used to send.
+struct AlwaysAllowSheet: View {
+  @Bindable var model: WatchModel
+  let permission: PermissionRequest
+  @Environment(\.dismiss) private var dismiss
+  @State private var sending = false
+
+  private var patterns: [String] { AlwaysAllow.patterns(for: permission) }
+  private var shown: [String] { Array(patterns.prefix(AlwaysAllow.visibleLimit)) }
+  private var hidden: Int { max(0, patterns.count - shown.count) }
+
+  var body: some View {
+    // No inner ScrollView: a watch sheet gives a scroll view no height, and
+    // seven short rows plus the buttons fit a 46mm screen at a glance.
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 5) {
+        Image(systemName: "checkmark.shield.fill").font(.system(size: 10))
+        Text("ALWAYS ALLOW").font(OC.meta(9)).tracking(1.2)
+        Spacer(minLength: 0)
+      }
+      .foregroundStyle(OC.accent)
+
+      Text(permission.action)
+        .font(OC.title(13))
+        .foregroundStyle(OC.text)
+        .lineLimit(1)
+
+      if patterns.isEmpty {
+        // Nothing was offered to save — say what the one-off approval covers.
+        Text(permission.summary)
+          .font(OC.meta(10))
+          .foregroundStyle(OC.weak)
+          .fixedSize(horizontal: false, vertical: true)
+      } else {
+        Text(patterns.count == 1 ? "Stops asking for:" : "Stops asking for \(patterns.count) patterns:")
+          .font(OC.meta(9))
+          .foregroundStyle(OC.weak)
+
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(shown, id: \.self) { pattern in
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+              Image(systemName: "checkmark")
+                .font(.system(size: 8))
+                .foregroundStyle(OC.accent)
+              Text(pattern)
+                .font(OC.meta(10))
+                .foregroundStyle(OC.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            }
+            .accessibilityElement(children: .combine)
+          }
+          if hidden > 0 {
+            Text("+\(hidden) more")
+              .font(OC.meta(9))
+              .foregroundStyle(OC.weak)
+          }
+        }
+      }
+
+      if let failure = model.lastFailure, failure.id == permission.id {
+        Text(failure.message)
+          .font(OC.meta(10))
+          .foregroundStyle(OC.danger)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+
+      Spacer(minLength: 2)
+
+      HStack(spacing: 5) {
+        Button {
+          guard !sending else { return }
+          sending = true
+          dismiss()
+          Task { await model.reply(to: permission, decision: "always") }
+        } label: {
+          Text("Allow always").font(OC.meta(11)).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(OC.accent)
+        .foregroundStyle(.black)
+        .disabled(sending)
+
+        Button("Cancel") { dismiss() }
+          .buttonStyle(.bordered)
+          .font(OC.meta(11))
+          .disabled(sending)
+      }
+      .controlSize(.small)
+      .padding(.top, 2)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .padding(.horizontal, 2)
+    // Clear the sheet's close button in the top-left corner.
+    .padding(.top, 12)
+    .background(OC.canvas)
   }
 }
 

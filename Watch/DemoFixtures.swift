@@ -66,9 +66,16 @@ enum DemoFixtures {
         preview: "Moved the session lookup into middleware. Two tests still fail on clock skew.",
         userPreview: "Move the session lookup into middleware and keep the API contract unchanged.",
         permissions: [
+          // `save` carries the glob patterns an "always" approval persists;
+          // the real server sends one per resource.
           PermissionRequest(
-            id: "per_demo_auth", sessionID: auth.id, action: "bash",
-            resources: ["npm test"], save: nil
+            id: "per_demo_auth", sessionID: auth.id, action: "shell",
+            resources: [
+              "git remote -v", "git branch --show-current", "echo $SHELL",
+              "head -20 package.json", "awk '{print $1}' package.json",
+              "sort -u names.txt", "uniq -c list.txt",
+            ],
+            save: ["git remote -v *", "git branch *", "echo *", "head *", "awk *", "sort *", "uniq *"]
           )
         ]
       ),
